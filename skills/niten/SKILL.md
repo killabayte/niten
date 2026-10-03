@@ -1,6 +1,8 @@
 ---
 name: niten
 description: Execute an approved Shogun plan as a pair session — this Claude session implements each step, Codex independently reviews every step and the final change, and the user is asked whenever access, a decision or missing information is needed. Use when the user asks to execute, implement or do a Shogun plan, or a ticket that has one (e.g. "execute the plan", "do this ticket by its plan", "/niten <plan.md>").
+model: claude-opus-5-5
+effort: xhigh
 ---
 
 # Niten: execute a Shogun plan as a pair session
@@ -149,7 +151,7 @@ plan path or a ticket key; if empty, ask which plan.
 - Begin again: `niten.py start --plan <plan> --restart` archives the old session (the
   user decides; it goes through a permission prompt). Abandon: `niten.py finish --abort`
   (likewise).
-- Settings (environment): `NITEN_REVIEW_MODEL` (default `gpt-6-astra`),
+- Settings (environment): `NITEN_REVIEW_MODEL` (default `gpt-6-sol`),
   `NITEN_REVIEW_EFFORT` (default `high`), `NITEN_REVIEW_TIMEOUT` seconds (default 1800),
   `NITEN_CODEX` (path to codex; default: Shogun's `codex_command`, then PATH),
   `NITEN_WORKSPACE` (where repositories live). Extra commands to put to the user:

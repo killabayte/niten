@@ -14,8 +14,10 @@ with two models; Niten carries it out with the same two models in fixed roles.
 
 - **Claude is the executor.** It follows the plan step by step: code changes, commands,
   operations outside the repository (registries, cloud CLIs, infrastructure tools), with
-  your tools and your network.
-- **Codex is the reviewer.** After each step Claude commits and runs `niten.py review`,
+  your tools and your network. The skill runs it as Claude Opus 5.5 at `xhigh` effort
+  (`model` and `effort` in `SKILL.md`), whatever model the session started with.
+- **Codex is the reviewer**, GPT-6-Sol (`gpt-6-sol`) at `high` effort by default. After
+  each step Claude commits and runs `niten.py review`,
   which calls `codex exec` in a read-only sandbox, without your Codex configuration,
   rules, MCP servers or plugins. Codex sees the plan's step, only this step's changes, the
   commands that actually ran and Claude's evidence, and returns a structured verdict: each
@@ -153,7 +155,7 @@ State lives next to the plan in `<plan>.niten/`: `state.json`, `commands.jsonl` 
 command log), `evidence/<step>.md`, and `reviews/` with every reviewer prompt, verdict,
 duration and token usage.
 
-Settings (environment): `NITEN_REVIEW_MODEL` (default `gpt-6-astra`), `NITEN_REVIEW_EFFORT`
+Settings (environment): `NITEN_REVIEW_MODEL` (default `gpt-6-sol`), `NITEN_REVIEW_EFFORT`
 (`high`), `NITEN_REVIEW_TIMEOUT` (seconds, `1800`), `NITEN_CODEX` (default: Shogun's
 `codex_command`, then `codex` on PATH), `NITEN_WORKSPACE`.
 
