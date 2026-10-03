@@ -537,6 +537,12 @@ def moved_since(st, approval):
 # ---------------------------------------------------------------- codex
 
 
+def extension_version(path):
+    """The VS Code extension's version as numbers: 26.1003.1 is newer than 26.930.1."""
+    m = re.search(r"openai\.chatgpt-(\d+(?:\.\d+)*)", path)
+    return tuple(int(n) for n in m.group(1).split(".")) if m else ()
+
+
 def codex_bin():
     if os.environ.get("NITEN_CODEX"):
         return os.environ["NITEN_CODEX"]
@@ -550,7 +556,8 @@ def codex_bin():
     p = shutil.which("codex")
     if p:
         return p
-    found = sorted(glob.glob(os.path.join(HOME, ".vscode/extensions/openai.chatgpt-*/bin/macos-aarch64/codex")))
+    found = sorted(glob.glob(os.path.join(HOME, ".vscode/extensions/openai.chatgpt-*/bin/macos-aarch64/codex")),
+                   key=extension_version)
     if found:
         return found[-1]
     die("codex not found; set NITEN_CODEX")
@@ -576,7 +583,7 @@ def run_codex(prompt, root, out_path):
     """One reviewer call: read-only sandbox, no user config, rules, MCP servers,
     plugins or sub-agents (MCP tools are not bound by the sandbox), schema-checked
     output written to a file of this call only."""
-    model = os.environ.get("NITEN_REVIEW_MODEL", "gpt-6-sol")
+    model = os.environ.get("NITEN_REVIEW_MODEL", "gpt-6.1-sol")
     effort = os.environ.get("NITEN_REVIEW_EFFORT", "high")
     timeout = int(os.environ.get("NITEN_REVIEW_TIMEOUT", "1800"))
     argv = [codex_bin(), "exec", "--json", "--output-schema", SCHEMA, "-o", out_path,

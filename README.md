@@ -14,9 +14,12 @@ with two models; Niten carries it out with the same two models in fixed roles.
 
 - **Claude is the executor.** It follows the plan step by step: code changes, commands,
   operations outside the repository (registries, cloud CLIs, infrastructure tools), with
-  your tools and your network. The skill runs it as Claude Opus 5.5 at `xhigh` effort
-  (`model` and `effort` in `SKILL.md`), whatever model the session started with.
-- **Codex is the reviewer**, GPT-6-Sol (`gpt-6-sol`) at `high` effort by default. After
+  your tools and your network. It is meant to be Claude Opus 5.5 at `xhigh` effort for
+  the whole session: start Claude Code with `claude --model claude-opus-5-5 --effort
+  xhigh`. A skill cannot fix the model for a session (its `model` holds only until your
+  next message), so the skill checks instead: if the session runs another model, Claude
+  says so at the start and asks whether to go on.
+- **Codex is the reviewer**, GPT-6.1-Sol (`gpt-6.1-sol`) at `high` effort by default. After
   each step Claude commits and runs `niten.py review`,
   which calls `codex exec` in a read-only sandbox, without your Codex configuration,
   rules, MCP servers or plugins. Codex sees the plan's step, only this step's changes, the
@@ -100,7 +103,8 @@ you approve every important action yourself.
 ## Requirements
 
 - [Claude Code](https://docs.anthropic.com/en/docs/claude-code) and the
-  [Codex CLI](https://github.com/openai/codex), both logged in.
+  [Codex CLI](https://github.com/openai/codex), both logged in. The default reviewer
+  model, `gpt-6.1-sol`, needs Codex 0.159.2 or later.
 - Python 3.9 or later and git.
 - A Shogun plan: `<plan>.md` with its `<plan>.approval.json` (and, from newer Shogun,
   `<plan>.manifest.json`, which tells Niten where the repositories are).
@@ -120,7 +124,14 @@ new Claude Code session afterwards.
 
 ## Use
 
-In Claude Code, from the directory that holds the plan's repositories:
+Start Claude Code with the executor's model, from the directory that holds the plan's
+repositories:
+
+```
+claude --model claude-opus-5-5 --effort xhigh
+```
+
+and in it:
 
 ```
 /niten path/to/plan.md
@@ -155,7 +166,7 @@ State lives next to the plan in `<plan>.niten/`: `state.json`, `commands.jsonl` 
 command log), `evidence/<step>.md`, and `reviews/` with every reviewer prompt, verdict,
 duration and token usage.
 
-Settings (environment): `NITEN_REVIEW_MODEL` (default `gpt-6-sol`), `NITEN_REVIEW_EFFORT`
+Settings (environment): `NITEN_REVIEW_MODEL` (default `gpt-6.1-sol`), `NITEN_REVIEW_EFFORT`
 (`high`), `NITEN_REVIEW_TIMEOUT` (seconds, `1800`), `NITEN_CODEX` (default: Shogun's
 `codex_command`, then `codex` on PATH), `NITEN_WORKSPACE`.
 
