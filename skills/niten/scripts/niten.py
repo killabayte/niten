@@ -576,7 +576,7 @@ def run_codex(prompt, root, out_path):
     """One reviewer call: read-only sandbox, no user config, rules, MCP servers,
     plugins or sub-agents (MCP tools are not bound by the sandbox), schema-checked
     output written to a file of this call only."""
-    model = os.environ.get("NITEN_REVIEW_MODEL", "gpt-6-astra")
+    model = os.environ.get("NITEN_REVIEW_MODEL", "gpt-6-sol")
     effort = os.environ.get("NITEN_REVIEW_EFFORT", "high")
     timeout = int(os.environ.get("NITEN_REVIEW_TIMEOUT", "1800"))
     argv = [codex_bin(), "exec", "--json", "--output-schema", SCHEMA, "-o", out_path,
