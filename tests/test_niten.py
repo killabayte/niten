@@ -1122,6 +1122,23 @@ class ClaudeDirTest(Base):
         self.assertIsNone(self.pre("Grep", pattern="TODO", path=os.path.join(self.ws, "app")))
 
 
+class CodexLookupTest(unittest.TestCase):
+    def test_the_newest_vscode_codex_wins_by_version_not_by_name(self):
+        home = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(subprocess.run, ["rm", "-rf", home])
+        for version in ("26.930.31730", "26.1003.100", "26.917.62051"):
+            d = os.path.join(home, ".vscode", "extensions", f"openai.chatgpt-{version}-darwin-arm64", "bin",
+                             "macos-aarch64")
+            os.makedirs(d)
+            open(os.path.join(d, "codex"), "w").close()
+        with mock.patch.dict(os.environ, {"HOME": home, "PATH": "/usr/bin:/bin"}, clear=True):
+            spec = importlib.util.spec_from_file_location("niten_codex_lookup", SCRIPT)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            with mock.patch.object(mod.shutil, "which", return_value=None):
+                self.assertIn("openai.chatgpt-26.1003.100-", mod.codex_bin())
+
+
 class InstallTest(unittest.TestCase):
     def setUp(self):
         self.home = os.path.realpath(tempfile.mkdtemp())
