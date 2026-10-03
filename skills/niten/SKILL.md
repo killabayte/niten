@@ -76,6 +76,11 @@ plan path or a ticket key; if empty, ask which plan.
 
 ### 1. Start
 
+Niten's executor is Claude Opus 5.5 at `xhigh` effort, for the whole session: the user
+starts Claude Code with `claude --model claude-opus-5-5 --effort xhigh`. If this session
+runs another model, tell the user before anything else and ask whether to continue as you
+are or to restart the session that way.
+
 1. Find the plan: the path given, or the Shogun plan library (`plans_dir` in
    `~/.config/shogun/config.toml`, by project and ticket key).
 2. Read the whole plan: goal, requirements and criteria, scope and non-goals, decisions,
@@ -156,7 +161,7 @@ plan path or a ticket key; if empty, ask which plan.
 - Begin again: `niten.py start --plan <plan> --restart` archives the old session (the
   user decides; it goes through a permission prompt). Abandon: `niten.py finish --abort`
   (likewise).
-- Settings (environment): `NITEN_REVIEW_MODEL` (default `gpt-6-astra`),
+- Settings (environment): `NITEN_REVIEW_MODEL` (default `gpt-6.1-sol`),
   `NITEN_REVIEW_EFFORT` (default `high`), `NITEN_REVIEW_TIMEOUT` seconds (default 1800),
   `NITEN_CODEX` (path to codex; default: Shogun's `codex_command`, then PATH),
   `NITEN_WORKSPACE` (where repositories live). Extra commands to put to the user:
