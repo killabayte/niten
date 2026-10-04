@@ -50,6 +50,17 @@ PLAN = textwrap.dedent("""\
     - all good
     """)
 
+# The scripted Shogun records how it was called and accepts the receipt, unless
+# FAKE_SHOGUN_REFUSE is set.
+FAKE_SHOGUN = textwrap.dedent("""\
+    #!/bin/sh
+    printf '%s\\n' "$@" > "$(dirname "$0")/shogun.argv"
+    if [ -n "$FAKE_SHOGUN_REFUSE" ]; then printf 'changed\\tbody changed\\n'; exit 1; fi
+    printf 'valid\\tbody and immutable metadata match the receipt\\n'
+    """)
+
+SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
+
 # The scripted reviewer settles every open earlier finding it finds in the prompt
 # (FAKE_SETTLE, default addressed) and answers with the verdict FAKE_VERDICT names.
 FAKE_CODEX = textwrap.dedent("""\
@@ -105,6 +116,11 @@ class Base(unittest.TestCase):
         with open(self.codex, "w") as f:
             f.write(FAKE_CODEX)
         os.chmod(self.codex, 0o755)
+        self.bin = os.path.join(self.tmp, "bin")
+        os.makedirs(self.bin)
+        with open(os.path.join(self.bin, "shogun"), "w") as f:
+            f.write(FAKE_SHOGUN)
+        os.chmod(os.path.join(self.bin, "shogun"), 0o755)
         self.state = os.path.join(self.plans, "DEMO-1.niten")
 
     def tearDown(self):
@@ -113,7 +129,7 @@ class Base(unittest.TestCase):
     def env(self, **extra):
         e = {k: v for k, v in os.environ.items() if not k.startswith(("NITEN_", "CLAUDE_"))}
         e.update(HOME=self.home, NITEN_CODEX=self.codex, CLAUDE_CODE_SESSION_ID="sess-1",
-                 PATH="/usr/bin:/bin:/usr/sbin:/sbin")  # no shogun on PATH
+                 PATH=self.bin + ":" + SYSTEM_PATH)  # the scripted shogun, nothing else of the user's
         e.update(extra)
         return e
 
@@ -242,6 +258,28 @@ class StartTest(Base):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("not approved", r.stderr)
         self.start("--unapproved")
+        self.assertTrue(self.state_json()["unapproved"])
+
+    def test_shogun_checks_the_approval_and_nothing_starts_without_it(self):
+        for env, error in (({"FAKE_SHOGUN_REFUSE": "1"}, "shogun verify failed: changed\tbody changed"),
+                           ({"PATH": SYSTEM_PATH}, "shogun not found on PATH")):
+            r = self.run_niten("start", "--plan", self.plan, **env)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn(error, r.stderr)
+        shogun = os.path.join(self.bin, "shogun")
+        os.rename(shogun, shogun + ".scripted")
+        with open(shogun, "w") as f:
+            f.write("not a program\n")
+        os.chmod(shogun, 0o755)  # found on PATH, but it cannot run
+        r = self.run_niten("start", "--plan", self.plan)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("shogun verify could not run", r.stderr)
+        self.assertFalse(os.path.exists(self.state))
+        os.replace(shogun + ".scripted", shogun)
+        self.start()
+        with open(os.path.join(self.bin, "shogun.argv")) as f:
+            self.assertEqual(f.read().splitlines(), ["verify", self.plan])
+        self.start("--restart", "--unapproved", PATH=SYSTEM_PATH)  # skipping the check is the user's explicit choice
         self.assertTrue(self.state_json()["unapproved"])
 
     def test_a_session_outside_claude_code_is_not_guarded_until_attached(self):

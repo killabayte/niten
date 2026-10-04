@@ -106,6 +106,8 @@ you approve every important action yourself.
   [Codex CLI](https://github.com/openai/codex), both logged in. The default reviewer
   model, `gpt-6.1-sol`, needs Codex 0.159.2 or later.
 - Python 3.9 or later and git.
+- [Shogun](https://github.com/killabayte/shogun) on PATH: `niten.py start` checks the
+  plan's approval receipt with `shogun verify` and does not start without it.
 - A Shogun plan: `<plan>.md` with its `<plan>.approval.json` (and, from newer Shogun,
   `<plan>.manifest.json`, which tells Niten where the repositories are).
 
@@ -149,7 +151,7 @@ calls it, you rarely need to.
 
 | Command | What it does |
 |---|---|
-| `start --plan P [--repo NAME=PATH] [--restart] [--unapproved]` | Checks the approval, records each repository's base commit and pre-existing changes, registers the session for this Claude Code session; `--restart` archives an earlier session |
+| `start --plan P [--repo NAME=PATH] [--restart] [--unapproved]` | Checks the approval with `shogun verify`, records each repository's base commit and pre-existing changes, registers the session for this Claude Code session; `--restart` archives an earlier session |
 | `status` | Steps, their review counts, what is next |
 | `review S-NNN [--user-approved DECISION]` | Codex reviews the current step's committed changes |
 | `final [--user-approved DECISION]` | Codex reviews the whole change, after every step is approved |

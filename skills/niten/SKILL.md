@@ -93,8 +93,9 @@ are or to restart the session that way.
      the up-to-date default branch) and ask the user to confirm before switching
      branches or touching a dirty tree.
 4. `niten.py start --plan <plan> [--repo NAME=PATH ...]`. It refuses a plan without its
-   approval receipt (and runs `shogun verify` when Shogun is installed); only the user
-   can choose `--unapproved`. Run it from this Claude Code session: the hooks guard only
+   approval receipt, checks the receipt with `shogun verify`, and refuses when the check
+   fails or Shogun is not on PATH (then ask the user to install it); only the user can
+   choose `--unapproved`. Run it from this Claude Code session: the hooks guard only
    a session bound to it. Repositories are found by `--repo`, the plan's
    `<plan>.manifest.json`, `$NITEN_WORKSPACE/<name>`, then `<cwd>/<name>`. It records
    each repo's base commit and pre-existing changes (not part of your change) and
