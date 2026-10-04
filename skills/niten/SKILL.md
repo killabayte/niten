@@ -99,8 +99,9 @@ are or to restart the session that way.
      them confirm or correct it.
 4. `niten.py start --plan <plan> --repo NAME=/absolute/path ...`, one `--repo` for every
    repository the plan names, as the user confirmed them. A hook puts the exact map
-   (each path with its branch and HEAD) to the user in a permission prompt, and the
-   session is bound only to it. `start` refuses a plan without its approval receipt,
+   (each path with its branch and HEAD) to the user in a permission prompt, and `start`
+   goes ahead only if it binds exactly what the prompt showed: run it as a plain command
+   with literal arguments, or it refuses. `start` refuses a plan without its approval receipt,
    checks the receipt (and the manifest, if any) with `shogun verify`, and refuses when
    the check fails or Shogun is not on PATH (then ask the user to install it); only the
    user can choose `--unapproved`. Run it from this Claude Code session: the hooks guard
@@ -163,7 +164,8 @@ are or to restart the session that way.
 
 ### Interruptions
 
-- Continue after a restart or `/clear`: `niten.py attach --state <plan>.niten`, then
+- Continue after a restart or `/clear`: `niten.py attach --state <plan>.niten` (the user
+  approves the session's repositories in a permission prompt, as at a start), then
   `niten.py status`.
 - Begin again: `niten.py start --plan <plan> --repo ... --restart` archives the old session (the
   user decides; it goes through a permission prompt). Abandon: `niten.py finish --abort`
