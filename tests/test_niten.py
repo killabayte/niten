@@ -142,8 +142,11 @@ class Base(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout
 
+    def repo_args(self):
+        return ["--repo", "app=" + os.path.join(self.ws, "app"), "--repo", "infra=" + os.path.join(self.ws, "infra")]
+
     def start(self, *extra, **env):
-        return self.ok("start", "--plan", self.plan, *extra, **env)
+        return self.ok("start", "--plan", self.plan, *self.repo_args(), *extra, **env)
 
     def evidence(self, step, text="V-001: log entry 1 shows exit 0\n"):
         with open(os.path.join(self.state, "evidence", step + ".md"), "w") as f:
@@ -206,7 +209,7 @@ class Base(unittest.TestCase):
 
 
 class StartTest(Base):
-    def test_repositories_from_the_working_directory(self):
+    def test_the_session_is_bound_to_the_confirmed_map(self):
         out = self.start()
         self.assertIn("S-001: First step", out)
         st = self.state_json()
@@ -214,24 +217,42 @@ class StartTest(Base):
         self.assertEqual(st["repos"]["infra"]["alias"], "repo-2")
         self.assertEqual(st["steps"][0]["start"]["app"], st["repos"]["app"]["base"])
 
-    def test_repositories_from_flags_manifest_and_workspace(self):
-        other = os.path.join(self.tmp, "elsewhere", "app2")
+    def test_the_manifest_and_the_working_directory_only_propose_a_map(self):
+        other = os.path.join(self.tmp, "elsewhere", "infra")
         os.makedirs(other)
         git(other, "init", "-q")
         git(other, "commit", "-q", "--allow-empty", "-m", "x")
         with open(os.path.join(self.plans, "DEMO-1.manifest.json"), "w") as f:
-            json.dump({"repos": [{"id": "repo-2", "root": os.path.join(self.ws, "infra")}]}, f)
-        self.ok("start", "--plan", self.plan, "--repo", "repo-1=" + other, cwd=self.tmp)
-        st = self.state_json()
-        self.assertEqual(st["repos"]["app"]["path"], other)
-        self.assertEqual(st["repos"]["infra"]["path"], os.path.join(self.ws, "infra"))
-
-    def test_missing_repository_and_second_start_are_refused(self):
-        r = self.run_niten("start", "--plan", self.plan, cwd=self.tmp)
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("repository app: not found", r.stderr)
-        self.start()
+            json.dump({"repos": [{"id": "repo-2", "root": other}]}, f)  # points away from ws/infra
         r = self.run_niten("start", "--plan", self.plan)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("not given: app, infra", r.stderr)
+        self.assertIn(f"app (repo-1): {os.path.join(self.ws, 'app')} (branch ", r.stderr)
+        self.assertIn(f"infra (repo-2): {other} (branch ", r.stderr)
+        self.assertIn(f"--repo infra={other}", r.stderr)
+        self.assertFalse(os.path.exists(self.state))
+        with open(os.path.join(self.bin, "shogun.argv")) as f:  # the manifest is checked against the receipt
+            self.assertEqual(f.read().splitlines(), ["verify", "--require-manifest", self.plan])
+        self.ok("start", "--plan", self.plan, "--repo", "repo-1=" + os.path.join(self.ws, "app"),
+                "--repo", "infra=" + os.path.join(self.ws, "infra"), cwd=self.tmp)
+        st = self.state_json()
+        self.assertEqual(st["repos"]["app"]["path"], os.path.join(self.ws, "app"))
+        self.assertEqual(st["repos"]["infra"]["path"], os.path.join(self.ws, "infra"))  # not the manifest's
+
+    def test_a_map_that_is_incomplete_or_unclear_is_refused(self):
+        app, infra = os.path.join(self.ws, "app"), os.path.join(self.ws, "infra")
+        for repos, error in ((["app=" + app], "not given: infra"),
+                             (["app=app", "infra=" + infra], "give the absolute path"),
+                             (["app=" + app, "infra=" + infra, "web=" + app], "the plan names no such repository"),
+                             (["app=" + self.tmp, "infra=" + infra], "not a git repository")):
+            r = self.run_niten("start", "--plan", self.plan, *[w for x in repos for w in ("--repo", x)])
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn(error, r.stderr)
+        self.assertFalse(os.path.exists(self.state))
+
+    def test_a_second_start_is_refused(self):
+        self.start()
+        r = self.run_niten("start", "--plan", self.plan, *self.repo_args())
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("already exists", r.stderr)
 
@@ -690,6 +711,37 @@ class HookTest(Base):
         command = f"python3 {shlex.quote(SCRIPT)} start --plan {shlex.quote(self.plan)} --unapproved"
         self.assertEqual(self.bash(command, WHY, session="new-session")["permissionDecision"], "ask")
         self.assertEqual(self.bash(command, session="new-session")["permissionDecision"], "deny")
+        with_map = command + " " + " ".join(shlex.quote(w) for w in self.repo_args())
+        self.assertEqual(self.bash(with_map, session="new-session")["permissionDecision"], "deny")
+        out = self.bash(with_map, WHY, session="new-session")
+        self.assertEqual(out["permissionDecision"], "ask")
+        self.assertIn("skips the approval check", out["permissionDecisionReason"])
+
+    def test_the_user_approves_the_exact_repository_map(self):
+        app = os.path.join(self.ws, "app")
+        head = git(app, "rev-parse", "--short=12", "HEAD")
+        branch = git(app, "rev-parse", "--abbrev-ref", "HEAD")
+        base = f"python3 {shlex.quote(SCRIPT)} start --plan {shlex.quote(self.plan)} "
+        out = self.bash(base + f"--repo repo-1={app} --repo infra={os.path.join(self.ws, 'infra')}",
+                        session="new-session")
+        self.assertEqual(out["permissionDecision"], "ask")
+        self.assertIn(f"app: {app} (branch {branch}, HEAD {head})", out["permissionDecisionReason"])
+        self.assertIn("infra: " + os.path.join(self.ws, "infra"), out["permissionDecisionReason"])
+        relative = self.bash(f"python3 {shlex.quote(SCRIPT)} start --plan ../plans/DEMO-1.md --repo repo-1={app}",
+                             session="new-session")  # the plan is found from the session's directory, as start does
+        self.assertIn(f"start a session for {self.plan}, bound to these repositories: app: {app}",
+                      relative["permissionDecisionReason"])
+        self.assertIsNone(self.bash(base.strip(), session="new-session"))  # start only proposes a map
+        for unclear in (base + "--repo app=$HOME/app", base + f"--repo app={self.ws}/ap?",
+                        base + f"--repo app={self.ws}/{{app,infra}}", base + "--repo app=app",
+                        base + "--repo", base + f"--repo app={app}\n" + base + f"--repo app={self.tmp}"):
+            self.assertEqual(self.bash(unclear, session="new-session")["permissionDecision"], "deny", unclear)
+        for hidden in (f"X={self.ws}; {base}--repo app=$X", f"python3 - <<'EOF'\nimport os\nos.system('{base}')\nEOF",
+                       f"grep -n 'niten.py start' {self.plan}"):
+            out = self.bash(hidden, session="new-session")
+            self.assertEqual(out["permissionDecision"], "deny", hidden)
+            self.assertIn("not a plain call", out["permissionDecisionReason"])
+        self.assertEqual(self.bash(base + f"--repo app={app}")["permissionDecision"], "ask")  # in a session too
         self.assertIsNone(self.bash("docker push x", WHY, session="new-session"))  # outside a session: inert
 
     def test_writes_outside_the_repositories_and_mcp_changes_are_asked(self):
@@ -1128,7 +1180,8 @@ class GitViewTest(Base):
         root = os.path.join(self.ws, "app")
         git(root, "config", "extensions.worktreeConfig", "true")
         os.makedirs(os.path.join(root, ".git", "config.worktree"))  # present but not a readable file
-        r = self.run_niten("start", "--plan", self.plan)
+        r = self.run_niten("start", "--plan", self.plan, *self.repo_args())
+        self.assertIn("config", r.stderr)
         self.assertNotEqual(r.returncode, 0)
         self.assertFalse(os.path.exists(os.path.join(self.state, "state.json")))
 

@@ -908,6 +908,58 @@ def review_step(d, st, sid, final, user_approved):
 # ---------------------------------------------------------------- commands
 
 
+def repo_map(specs, names, aliases):
+    """The repositories the session is bound to: only those given with --repo, by name or
+    repo-N alias, at the absolute path the user confirmed."""
+    by_alias = {a: n for n, a in aliases.items()}
+    given = {}
+    for spec in specs or []:
+        k, sep, v = spec.partition("=")
+        name = by_alias.get(k, k)
+        if not sep or not v:
+            die(f"--repo {spec}: give NAME=PATH")
+        if name not in names:
+            die(f"--repo {k}: the plan names no such repository (it names {', '.join(names) or 'none'})")
+        path = os.path.expanduser(v)
+        if not os.path.isabs(path):
+            die(f"--repo {spec}: give the absolute path, as the user confirmed it")
+        given[name] = os.path.realpath(path)
+    return given
+
+
+def map_proposal(args, plan, names, aliases, given, missing, cwd):
+    """A repository map for the executor to put to the user. It comes from hints (the
+    plan's manifest, $NITEN_WORKSPACE, the working directory) that nothing vouches for:
+    Shogun's receipt does not cover where the repositories are."""
+    manifest = load_json(sidecars(plan)[2], {}) or {}
+    roots = {r.get("id"): r.get("root") for r in manifest.get("repos", []) if isinstance(r, dict) and r.get("root")}
+    lines, words = [], ["python3", SCRIPT, "start", "--plan", plan]
+    for name in names:
+        alias = aliases.get(name, "")
+        candidates = [given.get(name), roots.get(alias), roots.get(name)]
+        if os.environ.get("NITEN_WORKSPACE"):
+            candidates.append(os.path.join(os.environ["NITEN_WORKSPACE"], name))
+        candidates += [os.path.join(cwd, name), cwd if os.path.basename(cwd) == name else None]
+        candidates = [os.path.realpath(os.path.expanduser(c)) for c in candidates if c]
+        p = next((c for c in candidates if os.path.isdir(c) and git(c, "rev-parse", "--git-dir")), None)
+        label = name + (f" ({alias})" if alias else "")
+        if p:
+            lines.append(f"  {label}: {p} (branch {git(p, 'rev-parse', '--abbrev-ref', 'HEAD')}, "
+                         f"HEAD {git(p, 'rev-parse', '--short=12', 'HEAD')})")
+        else:
+            lines.append(f"  {label}: not found")
+        words += ["--repo", f"{name}={p or '/ABSOLUTE/PATH'}"]
+    words += [f for f, on in (("--restart", args.restart), ("--unapproved", args.unapproved)) if on]
+    if args.cwd:
+        words += ["--cwd", args.cwd]
+    return ("a session is bound only to repositories the user confirmed, given with --repo NAME=/absolute/path; "
+            f"not given: {', '.join(missing)}.\n"
+            "Proposed from the plan's manifest, $NITEN_WORKSPACE and the working directory (hints, not "
+            "checked by anyone):\n" + "\n".join(lines) + "\n"
+            "Show the user this map and ask them to confirm or correct it; then run:\n  "
+            + " ".join(shlex.quote(w) for w in words))
+
+
 def cmd_start(args):
     plan = os.path.realpath(args.plan)
     text = open(plan).read()
@@ -926,30 +978,30 @@ def cmd_start(args):
             die("shogun not found on PATH: the plan's approval is checked with `shogun verify`, and Niten does not "
                 "start without that check; install Shogun (https://github.com/killabayte/shogun) on PATH, or ask "
                 "the user (only they can allow --unapproved)")
+        # A manifest is checked too, though it only gives hints: Shogun's receipt does not
+        # cover where the repositories are, so the user confirms that (below).
+        manifest_flag = ["--require-manifest"] if os.path.exists(sidecars(plan)[2]) else []
         try:
-            v = subprocess.run([shogun, "verify", plan], capture_output=True, text=True)
+            v = subprocess.run([shogun, "verify", *manifest_flag, plan], capture_output=True, text=True)
         except OSError as e:
             die(f"shogun verify could not run ({shogun}): {e}")
         if v.returncode != 0:
             die("shogun verify failed: " + (v.stdout + v.stderr).strip()[-500:])
     names, aliases = plan_repos(text)
-    paths = {}
-    for spec in args.repo or []:
-        k, _, v = spec.partition("=")
-        paths[k] = os.path.realpath(os.path.expanduser(v))
-    manifest = load_json(sidecars(plan)[2], {}) or {}
-    roots = {r.get("id"): r.get("root") for r in manifest.get("repos", []) if r.get("root")}
     cwd = os.path.realpath(args.cwd or os.getcwd())
+    given = repo_map(args.repo, names, aliases)
+    missing = [n for n in names if n not in given]
+    if missing:
+        die(map_proposal(args, plan, names, aliases, given, missing, cwd))
     repos = {}
     for name in names:
-        alias = aliases.get(name, "")
-        candidates = [paths.get(name), paths.get(alias), roots.get(alias), roots.get(name)]
-        if os.environ.get("NITEN_WORKSPACE"):
-            candidates.append(os.path.join(os.path.expanduser(os.environ["NITEN_WORKSPACE"]), name))
-        candidates += [os.path.join(cwd, name), cwd if os.path.basename(cwd) == name else None]
-        p = next((c for c in candidates if c and os.path.isdir(c) and git(c, "rev-parse", "--git-dir")), None)
-        if not p:
-            die(f"repository {name}: not found; pass --repo {name}=PATH (or set NITEN_WORKSPACE)")
+        alias, p = aliases.get(name, ""), given[name]
+        if not os.path.isdir(p):
+            die(f"--repo {name}={p}: no such directory")
+        try:
+            git_strict(p, "rev-parse", "--git-dir")
+        except GitError as e:
+            die(f"--repo {name}={p}: git cannot use it as a repository ({e})")
         repos[name] = {"path": os.path.realpath(p), "alias": alias,
                        "base": git_strict(p, "rev-parse", "HEAD").decode().strip(),
                        "branch": git(p, "rev-parse", "--abbrev-ref", "HEAD"), "git_meta": git_meta(p),
@@ -1410,7 +1462,93 @@ def reaches_claude_dir(command):
     return bool(CLAUDE_REACH.search(flat) or home_sweep(flat))
 
 
-START_OVERRIDE = re.compile(r"\bniten\.py\b[^|;&]*\bstart\b[^|;&]*--(unapproved|restart)\b")
+START_CALL = re.compile(r"\bniten\.py['\"]?\s+['\"]?start\b")
+SHELL_ACTIVE = re.compile(r"[*?\[\]{}\n\r]")  # globs, braces and line breaks: the shell reads them otherwise
+
+
+class ArgsError(Exception):
+    pass
+
+
+class StrictParser(argparse.ArgumentParser):
+    def error(self, message):
+        raise ArgsError(message)
+
+
+def add_start_args(p):
+    p.add_argument("--plan", required=True)
+    p.add_argument("--repo", action="append", help="NAME=PATH or repo-N=PATH, the absolute path the user confirmed")
+    p.add_argument("--cwd")
+    p.add_argument("--restart", action="store_true", help="archive an existing session and begin again")
+    p.add_argument("--unapproved", action="store_true", help="run a plan without an approval receipt")
+
+
+def start_call(command):
+    """The arguments of a `niten.py start` call, read as start reads them; None when the
+    shell could make them something else."""
+    if not NITEN_CALL.match(command) or SHELL_ACTIVE.search(command):
+        return None
+    try:
+        words = shlex.split(command)
+        i = next(n for n, w in enumerate(words) if w.endswith("niten.py"))
+        if words[i + 1:i + 2] != ["start"]:
+            return None
+        p = StrictParser(prog="niten.py start", add_help=False)
+        add_start_args(p)
+        return p.parse_args(words[i + 2:])
+    except (ValueError, StopIteration, ArgsError):
+        return None
+
+
+def start_decision(command, tool_input, where_, cwd):
+    """Starting binds a session to repositories, and the receipt does not say where they
+    are: the user approves the exact map the command gives, with each one's branch and
+    HEAD, whatever the manifest or the working directory suggest."""
+    args = start_call(command)
+    if args is None:
+        decision("deny", f"Niten: this command names `niten.py start` but is not a plain call of it. Start a "
+                         f"session with `python3 {SCRIPT} start --plan PLAN --repo NAME=/absolute/path ...` as a "
+                         f"command of its own with literal arguments (no $, `, globs or braces), so the user sees "
+                         f"exactly which repositories it binds. A command that only searches or shows text should "
+                         f"leave those words out.")
+        return
+    overrides = [text for flag, text in (("restart", "archives the earlier session (--restart)"),
+                                         ("unapproved", "skips the approval check (--unapproved)"))
+                 if getattr(args, flag)]
+    explanation = " ".join((tool_input.get("description") or "").split())
+    if overrides and len(explanation) < MIN_EXPLANATION:
+        explained(tool_input, "a Niten override", where_)
+        return
+    if not args.repo:  # start refuses without the map and proposes one
+        if overrides:
+            explained(tool_input, "a Niten override", where_)
+        return
+    plan = os.path.realpath(os.path.join(cwd or "", os.path.expanduser(args.plan)))
+    try:
+        with open(plan) as f:
+            aliases = plan_repos(f.read())[1]
+    except OSError:
+        aliases = {}
+    by_alias = {a: n for n, a in aliases.items()}
+    lines = []
+    for spec in args.repo:
+        k, _, v = spec.partition("=")
+        path = os.path.expanduser(v)
+        if not os.path.isabs(path):
+            decision("deny", f"Niten: --repo {spec}: give the absolute path, as the user confirmed it.")
+            return
+        real = os.path.realpath(path)
+        head = git(real, "rev-parse", "--short=12", "HEAD") if os.path.isdir(real) else ""
+        at = f"branch {git(real, 'rev-parse', '--abbrev-ref', 'HEAD')}, HEAD {head}" if head else \
+            "not a git repository"
+        lines.append(f"{by_alias.get(k, k)}: {real} ({at})")
+    reason = (f"Niten {where_}: start a session for {plan}, bound to these repositories: " + "; ".join(lines)
+              + ". Approve only if these are the right ones.")
+    if overrides:
+        reason += " It also " + " and ".join(overrides) + "."
+    if explanation:
+        reason += " " + explanation
+    decision("ask", reason)
 INTERPRETER = re.compile(r"\b(python[0-9.]*|node|ruby|perl|bash|sh|zsh|osascript|exec|eval|source)\b")
 
 
@@ -1436,8 +1574,8 @@ def cmd_hook_pretooluse(args):
     log stays unread; delivery only after the final review of the exact commits;
     important actions go to the user with the executor's explanation, even where the
     permission settings would allow them; protected files are not edited by hand.
-    Before a session exists, starting one without approval or over an earlier one is
-    put to the user. Nothing else happens outside a session."""
+    Starting a session is put to the user with the exact repositories it binds, before a
+    session exists too. Nothing else happens outside a session."""
     data = hook_input()
     if not data:
         return
@@ -1446,8 +1584,8 @@ def cmd_hook_pretooluse(args):
     command = tool_input.get("command", "") if tool == "Bash" else ""
     d, st = active(data)
     if not st:
-        if command and START_OVERRIDE.search(command):
-            explained(tool_input, "a Niten override", "(no session yet)")
+        if command and START_CALL.search(command):
+            start_decision(command, tool_input, "(no session yet)", data.get("cwd"))
         return
     if command and HOOK_CALL.search(command):
         decision("deny", "Niten: the hooks (niten.py hook-*) are run by Claude Code itself, never by the session.")
@@ -1490,6 +1628,9 @@ def cmd_hook_pretooluse(args):
         return
 
     if tool != "Bash":
+        return
+    if START_CALL.search(command):
+        start_decision(command, tool_input, where(st), data.get("cwd"))
         return
     if bash_touches_protected(command, d, st):
         decision("deny", "Niten: this command would change the session's record, the approved plan or Claude's "
@@ -1628,11 +1769,7 @@ def main():
     ap = argparse.ArgumentParser(prog="niten.py")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("start")
-    p.add_argument("--plan", required=True)
-    p.add_argument("--repo", action="append", help="NAME=PATH or repo-N=PATH")
-    p.add_argument("--cwd")
-    p.add_argument("--restart", action="store_true", help="archive an existing session and begin again")
-    p.add_argument("--unapproved", action="store_true", help="run a plan without an approval receipt")
+    add_start_args(p)
     p.set_defaults(fn=cmd_start)
     for name, fn in [("status", cmd_status), ("resume", cmd_resume)]:
         p = sub.add_parser(name)
