@@ -58,6 +58,7 @@ Code session that started a Niten session and do nothing anywhere else.
 | `Stop` | Claude cannot end its turn while the current step, or the final review, is not approved, unless it is waiting for your answer or a review is running. After three blocks in a row without any progress the turn ends with a message to you, so a broken reviewer cannot trap the session in a loop. |
 | `PreToolUse` | Delivery only after the final review approved exactly the commits being delivered. A raw `git push` (also `send-pack`, `subtree push`, wherever git stands in a command, inside a string handed to a shell or `eval`, or in a multi-line or unclear command) is refused; pushes go through `niten.py push`, which sends the approved commit itself (not a branch name that could move) as one explicit refspec, with followed tags, mirror remotes and submodules switched off, and sets the upstream itself when asked. Pull requests are refused before the final review or after a later change; `finish` refuses unless the commits and the working trees are what the final review approved. |
 | `PreToolUse` | The session's shell cannot be changed for later commands: no exported or assigned `GIT_*`, Python or loader variables, no aliases or functions. |
+| `PreToolUse` | Starting a session, or attaching one to a new Claude Code session, is put to you with the exact repositories it binds: each path resolved, with its branch and HEAD. The hook keeps what it showed you, and `start` and `attach` go ahead only if they bind exactly that, once. A call that was not put to you (written so the hook could not read it), a path that changed since (a moved symlink) or a prompt you answered with a message instead is refused. The plan's manifest only proposes the repositories, because Shogun's receipt does not cover where they are. Niten's own files under `~/.claude/niten` are off limits at all times. |
 | `PreToolUse` | Every important action is put to you, with Claude's explanation of what it does and why the current step needs it, even where your permission settings would allow it. A command without an explanation is refused. |
 | `PreToolUse` | The session's state, command log and reviews, the approved plan and its receipts, and Claude's settings cannot be edited by Claude; Claude cannot run the hooks itself, and Claude's own directory `~/.claude` (with the key that signs the log) is out of reach: no shell command may name it, glob over hidden names or sweep the home directory, and the file tools cannot read Niten's files there. |
 | `PostToolUse`, `PostToolUseFailure` | Every Bash command, failed ones too, is logged with its exit code and output (a command started in the background or interrupted is marked as unfinished, not as a success), and so are your answers to Claude's questions, as the reviewer's evidence. Each entry is signed; a review refuses a log with an entry the hooks did not write. |
@@ -106,6 +107,8 @@ you approve every important action yourself.
   [Codex CLI](https://github.com/openai/codex), both logged in. The default reviewer
   model, `gpt-6.1-sol`, needs Codex 0.159.2 or later.
 - Python 3.9 or later and git.
+- [Shogun](https://github.com/killabayte/shogun) on PATH: `niten.py start` checks the
+  plan's approval receipt with `shogun verify` and does not start without it.
 - A Shogun plan: `<plan>.md` with its `<plan>.approval.json` (and, from newer Shogun,
   `<plan>.manifest.json`, which tells Niten where the repositories are).
 
@@ -138,8 +141,9 @@ and in it:
 ```
 
 or ask Claude to execute a plan or a ticket that has one. Claude checks the plan's
-approval, prepares a work branch per repository with your confirmation, starts the
-session and goes step by step. At the end it asks how to deliver (push and pull request,
+approval, prepares a work branch per repository with your confirmation, settles with you
+which directory each repository is, starts the session (you approve that exact map in a
+permission prompt) and goes step by step. At the end it asks how to deliver (push and pull request,
 or local branches only).
 
 ## The script
@@ -149,18 +153,20 @@ calls it, you rarely need to.
 
 | Command | What it does |
 |---|---|
-| `start --plan P [--repo NAME=PATH] [--restart] [--unapproved]` | Checks the approval, records each repository's base commit and pre-existing changes, registers the session for this Claude Code session; `--restart` archives an earlier session |
+| `start --plan P --repo NAME=PATH ... [--restart] [--unapproved]` | Checks the approval (and the manifest, if any) with `shogun verify`, binds the session to the repositories you confirmed, records each repository's base commit and pre-existing changes, registers the session for this Claude Code session; `--restart` archives an earlier session |
 | `status` | Steps, their review counts, what is next |
 | `review S-NNN [--user-approved DECISION]` | Codex reviews the current step's committed changes |
 | `final [--user-approved DECISION]` | Codex reviews the whole change, after every step is approved |
 | `confirm "WHAT"` | You checked what the final reviewer could not verify |
 | `push REPO REMOTE [--branch B] [--to NAME] [-u] [--force-with-lease]` | Deliver one repository: push the branch at the commit the final review approved, and nothing else |
 | `pause "reason"` / `resume` | Wait for you without the Stop hook blocking |
-| `attach --state DIR` | Continue a session in a new Claude Code session |
+| `attach --state DIR` | Continue a session in a new Claude Code session, after you approve its repositories in a permission prompt |
 | `finish [--abort]` | End the session |
 
-Repositories are found by `--repo` (by name or `repo-N` alias), then the plan's manifest,
-then `$NITEN_WORKSPACE/<name>`, then `<cwd>/<name>`.
+A session is bound only to the repositories given with `--repo` (by name or `repo-N`
+alias, absolute paths), every one the plan names. Without them, `start` proposes a map
+from the plan's manifest, `$NITEN_WORKSPACE/<name>` and `<cwd>/<name>`, and stops: those
+are hints for you to confirm, since nothing vouches for them.
 
 State lives next to the plan in `<plan>.niten/`: `state.json`, `commands.jsonl` (the
 command log), `evidence/<step>.md`, and `reviews/` with every reviewer prompt, verdict,
@@ -168,7 +174,8 @@ duration and token usage.
 
 Settings (environment): `NITEN_REVIEW_MODEL` (default `gpt-6.1-sol`), `NITEN_REVIEW_EFFORT`
 (`high`), `NITEN_REVIEW_TIMEOUT` (seconds, `1800`), `NITEN_CODEX` (default: Shogun's
-`codex_command`, then `codex` on PATH), `NITEN_WORKSPACE`.
+`codex_command`, then `codex` on PATH), `NITEN_WORKSPACE` (where `start` looks when it
+proposes a repository map).
 
 ## Tests
 
