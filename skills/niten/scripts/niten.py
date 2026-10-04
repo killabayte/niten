@@ -1450,6 +1450,22 @@ POISON = re.compile(
 
 READ_TOOLS = {"Read": "file_path", "Grep": "path", "Glob": "path", "NotebookRead": "notebook_path"}
 HOOK_CALL = re.compile(r"\bniten\.py\b[^|;&]*\bhook-|\bhook-(stop|pretooluse|posttooluse|userprompt)\b")
+HOOK_WORD = re.compile(r"hook-(stop|pretooluse|posttooluse|userprompt)")
+
+
+def runs_hook(command):
+    """The command calls a Niten hook: in its raw text, or in the words the shell makes
+    of it, so quoting cannot hide the hook's name."""
+    if HOOK_CALL.search(command):
+        return True
+    try:
+        lex = shlex.shlex(command, posix=True, punctuation_chars=True)
+        lex.whitespace_split, lex.commenters = True, ""
+        words = list(lex)
+    except ValueError:
+        return False
+    return any(HOOK_WORD.fullmatch(w) or (w.startswith("hook-") and i and words[i - 1].endswith("niten.py"))
+               for i, w in enumerate(words))
 NITEN_CODE = re.compile(r"niten\.py|skills/niten/scripts|\bimport\s+niten\b|\bfrom\s+niten\s+import\b|"
                         + re.escape(HERE))
 # Claude's own directory (settings, transcripts, Niten's registry and the log's key)
@@ -1674,7 +1690,7 @@ def cmd_hook_pretooluse(args):
     tool_input = data.get("tool_input") or {}
     command = tool_input.get("command", "") if tool == "Bash" else ""
     d, st = active(data)
-    if command and HOOK_CALL.search(command):  # a hook run by hand could fake a prompt's approval
+    if command and runs_hook(command):  # a hook run by hand could fake a prompt's approval
         decision("deny", "Niten: the hooks (niten.py hook-*) are run by Claude Code itself, never by the session.")
         return
     if not st:
