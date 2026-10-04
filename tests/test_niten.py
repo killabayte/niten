@@ -145,8 +145,21 @@ class Base(unittest.TestCase):
     def repo_args(self):
         return ["--repo", "app=" + os.path.join(self.ws, "app"), "--repo", "infra=" + os.path.join(self.ws, "infra")]
 
+    def approve(self, *args, session="sess-1", cwd=None):
+        """Show a start or attach call to the PreToolUse hook, as Claude Code does before
+        it runs it: the hook puts it to the user and keeps what it showed them."""
+        command = " ".join(shlex.quote(w) for w in ["python3", SCRIPT, *args])
+        out = self.hook("pretooluse", session=session, cwd=cwd or self.ws, tool_name="Bash",
+                        tool_input={"command": command, "description": WHY})
+        self.assertEqual(out and out["hookSpecificOutput"]["permissionDecision"], "ask", out)
+        return out["hookSpecificOutput"]
+
     def start(self, *extra, **env):
-        return self.ok("start", "--plan", self.plan, *self.repo_args(), *extra, **env)
+        args = ["start", "--plan", self.plan, *self.repo_args(), *extra]
+        session = env.get("CLAUDE_CODE_SESSION_ID", "sess-1")
+        if session:
+            self.approve(*args, session=session)
+        return self.ok(*args, **env)
 
     def evidence(self, step, text="V-001: log entry 1 shows exit 0\n"):
         with open(os.path.join(self.state, "evidence", step + ".md"), "w") as f:
@@ -233,8 +246,10 @@ class StartTest(Base):
         self.assertFalse(os.path.exists(self.state))
         with open(os.path.join(self.bin, "shogun.argv")) as f:  # the manifest is checked against the receipt
             self.assertEqual(f.read().splitlines(), ["verify", "--require-manifest", self.plan])
-        self.ok("start", "--plan", self.plan, "--repo", "repo-1=" + os.path.join(self.ws, "app"),
-                "--repo", "infra=" + os.path.join(self.ws, "infra"), cwd=self.tmp)
+        args = ["start", "--plan", self.plan, "--repo", "repo-1=" + os.path.join(self.ws, "app"),
+                "--repo", "infra=" + os.path.join(self.ws, "infra")]
+        self.approve(*args, cwd=self.tmp)
+        self.ok(*args, cwd=self.tmp)
         st = self.state_json()
         self.assertEqual(st["repos"]["app"]["path"], os.path.join(self.ws, "app"))
         self.assertEqual(st["repos"]["infra"]["path"], os.path.join(self.ws, "infra"))  # not the manifest's
@@ -717,7 +732,7 @@ class HookTest(Base):
         self.assertEqual(out["permissionDecision"], "ask")
         self.assertIn("skips the approval check", out["permissionDecisionReason"])
 
-    def test_the_user_approves_the_exact_repository_map(self):
+    def test_the_prompt_shows_the_resolved_map(self):
         app = os.path.join(self.ws, "app")
         head = git(app, "rev-parse", "--short=12", "HEAD")
         branch = git(app, "rev-parse", "--abbrev-ref", "HEAD")
@@ -731,16 +746,8 @@ class HookTest(Base):
                              session="new-session")  # the plan is found from the session's directory, as start does
         self.assertIn(f"start a session for {self.plan}, bound to these repositories: app: {app}",
                       relative["permissionDecisionReason"])
+        self.assertEqual(self.bash(base + "--repo app=app", session="new-session")["permissionDecision"], "deny")
         self.assertIsNone(self.bash(base.strip(), session="new-session"))  # start only proposes a map
-        for unclear in (base + "--repo app=$HOME/app", base + f"--repo app={self.ws}/ap?",
-                        base + f"--repo app={self.ws}/{{app,infra}}", base + "--repo app=app",
-                        base + "--repo", base + f"--repo app={app}\n" + base + f"--repo app={self.tmp}"):
-            self.assertEqual(self.bash(unclear, session="new-session")["permissionDecision"], "deny", unclear)
-        for hidden in (f"X={self.ws}; {base}--repo app=$X", f"python3 - <<'EOF'\nimport os\nos.system('{base}')\nEOF",
-                       f"grep -n 'niten.py start' {self.plan}"):
-            out = self.bash(hidden, session="new-session")
-            self.assertEqual(out["permissionDecision"], "deny", hidden)
-            self.assertIn("not a plain call", out["permissionDecisionReason"])
         self.assertEqual(self.bash(base + f"--repo app={app}")["permissionDecision"], "ask")  # in a session too
         self.assertIsNone(self.bash("docker push x", WHY, session="new-session"))  # outside a session: inert
 
@@ -857,9 +864,96 @@ class HookTest(Base):
 
     def test_attach_moves_the_session_to_a_new_claude_session(self):
         self.assertIsNone(self.hook("stop", session="sess-2"))
+        self.approve("attach", "--state", self.state, session="sess-2")
         self.ok("attach", "--state", self.state, CLAUDE_CODE_SESSION_ID="sess-2")
         self.assertIsNotNone(self.hook("stop", session="sess-2"))
         self.assertIsNone(self.hook("stop", session="sess-1"))
+
+
+class GateTest(Base):
+    """A session binds only repositories the user approved in a permission prompt: the
+    hook keeps what it showed, and start and attach check it themselves."""
+
+    def shell(self, command, session="sess-1"):
+        return subprocess.run(["/bin/sh", "-c", command], cwd=self.ws, capture_output=True, text=True,
+                              env=self.env(CLAUDE_CODE_SESSION_ID=session))
+
+    def start_command(self, word="start", script=None, repos=None):
+        args = ["--plan", self.plan, *(self.repo_args() if repos is None else repos)]
+        return f"python3 {script or shlex.quote(SCRIPT)} {word} " + " ".join(shlex.quote(w) for w in args)
+
+    def test_quoted_calls_are_read_as_the_shell_reads_them(self):
+        app = os.path.join(self.ws, "app")
+        for command in (self.start_command(script='"' + SCRIPT + '"'), self.start_command("st'art'")):
+            out = self.bash(command)
+            self.assertEqual(out["permissionDecision"], "ask", command)
+            self.assertIn(f"app: {app} (branch ", out["permissionDecisionReason"])
+        r = self.shell(self.start_command("st'art'"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.state_json()["repos"]["app"]["path"], app)
+
+    def test_a_start_that_was_not_put_to_the_user_does_not_go_ahead(self):
+        for hidden in (f"cd {shlex.quote(self.ws)} && " + self.start_command(),
+                       f"X={shlex.quote(self.ws)}; " + self.start_command() + " --repo app=$X/app",
+                       f"python3 - <<'EOF'\nimport os, sys\nsys.exit(os.system({self.start_command()!r}) >> 8)\nEOF"):
+            self.assertIsNone(self.bash(hidden), hidden)  # not a plain call: no prompt, so...
+            r = self.shell(hidden)
+            self.assertNotEqual(r.returncode, 0, hidden)  # ...start refuses
+            self.assertIn("was not put to the user", r.stderr)
+        self.assertFalse(os.path.exists(self.state))
+
+    def test_an_approval_serves_one_call_and_lapses_when_the_user_speaks(self):
+        command = self.start_command()
+        self.bash(command)
+        self.hook("userprompt", prompt="wait, not that one")
+        self.assertIn("was not put to the user", self.shell(command).stderr)
+        self.bash(command)
+        r = self.shell(command)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        r = self.shell(command + " --restart")  # the approval was used
+        self.assertIn("was not put to the user", r.stderr)
+
+    def test_what_changed_after_the_prompt_is_refused(self):
+        app, infra = os.path.join(self.ws, "app"), os.path.join(self.ws, "infra")
+        link = os.path.join(self.tmp, "selected-app")
+        os.symlink(app, link)
+        command = self.start_command(repos=["--repo", "app=" + link, "--repo", "infra=" + infra])
+        self.assertIn(f"app: {app} (", self.bash(command)["permissionDecisionReason"])
+        os.unlink(link)
+        os.symlink(infra, link)  # the link moves between the prompt and the run
+        r = self.shell(command)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("not what the user approved (it differs in: repos)", r.stderr)
+        command = self.start_command()
+        self.bash(command)
+        r = self.shell(command + " --unapproved")
+        self.assertIn("it differs in: unapproved", r.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.state, "state.json")))
+
+    def test_attach_puts_the_map_to_the_user_first(self):
+        self.start(CLAUDE_CODE_SESSION_ID="")  # outside Claude Code: no prompt, and no guard yet
+        command = f"python3 {shlex.quote(SCRIPT)} attach --state {shlex.quote(self.state)}"
+        self.assertIn("was not put to the user", self.shell(command, session="new-session").stderr)
+        self.assertIsNone(self.hook("stop", session="new-session"))  # not attached
+        out = self.bash(command, session="new-session")
+        self.assertEqual(out["permissionDecision"], "ask")
+        self.assertIn("app: " + os.path.join(self.ws, "app") + " (branch ", out["permissionDecisionReason"])
+        r = self.shell(command, session="new-session")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIsNotNone(self.hook("stop", session="new-session"))
+
+    def test_mentions_are_not_calls_and_nitens_files_are_off_limits(self):
+        self.assertIsNone(self.bash(f"grep -n 'niten.py start' {shlex.quote(self.plan)}", session="other"))
+        self.assertIsNone(self.bash(f"python3 {shlex.quote(SCRIPT)} status", session="other"))
+        for unclear in (f"--repo app={self.ws}/ap?", f"--repo app={self.ws}/{{app,infra}}", "--repo",
+                        f"--repo app={self.ws}/app # --repo app={self.tmp}"):
+            self.assertIsNone(self.bash(self.start_command(repos=[]) + unclear, session="other"), unclear)
+        pending = os.path.join(self.home, ".claude", "niten", "pending", "sess-1.json")
+        for out in (self.bash(f"echo '{{}}' > {pending}", session="other"),
+                    self.bash("cat ~/.claude/niten/active.json", session="other"),
+                    self.pre("Write", session="other", file_path=pending, content="{}")):
+            self.assertEqual(out["permissionDecision"], "deny")
+            self.assertIn("written only by Niten itself", out["permissionDecisionReason"])
 
 
 class DirtyTreeTest(Base):

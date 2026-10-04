@@ -39,6 +39,8 @@ NITEN_HOME = os.path.join(HOME, ".claude", "niten")
 REGISTRY = os.path.join(NITEN_HOME, "active.json")
 CONFIG = os.path.join(NITEN_HOME, "config.json")
 KEY = os.path.join(NITEN_HOME, "hook.key")  # signs the log; the executor may not read it
+PENDING_DIR = os.path.join(NITEN_HOME, "pending")  # what a start or attach prompt showed the user
+PENDING_TTL = 1800       # seconds such an approval stays good for its one command
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "niten.py")
 SCHEMA = os.path.join(HERE, "verdict.schema.json")
@@ -1008,10 +1010,13 @@ def cmd_start(args):
                        "preexisting": git(p, "status", "--porcelain"),
                        "preexisting_content": preexisting_state(p)}
     d = os.path.splitext(plan)[0] + ".niten"
+    existing = os.path.exists(os.path.join(d, "state.json"))
+    if existing and not args.restart:
+        die(f"a session already exists in {d}; continue it (attach), or ask the user about --restart")
+    take_approval("start", {"plan": plan, "repos": {n: {"path": r["path"], "head": r["base"]}
+                                                    for n, r in repos.items()},
+                            "restart": bool(args.restart), "unapproved": bool(args.unapproved)})
     if os.path.exists(d):
-        existing = os.path.exists(os.path.join(d, "state.json"))
-        if existing and not args.restart:
-            die(f"a session already exists in {d}; continue it (attach), or ask the user about --restart")
         # A session starts from an empty directory: nothing prepared beforehand
         # (a log, evidence) can pass as the session's own record.
         archive = d + "." + time.strftime("%Y%m%d%H%M%S")
@@ -1178,9 +1183,12 @@ def cmd_resume(args):
 
 def cmd_attach(args):
     d = os.path.abspath(args.state)
-    load_state(d)
+    st = load_state(d)
     if not session_id():
         die("no CLAUDE_CODE_SESSION_ID: attach from inside the Claude Code session")
+    take_approval("attach", {"state": os.path.realpath(d), "plan": st["plan"],
+                             "repos": {n: {"path": r["path"], "head": head_of(r["path"])}
+                                       for n, r in st["repos"].items()}})
     reg = registry()
     for e in reg:
         if e["state_dir"] == d:
@@ -1462,8 +1470,7 @@ def reaches_claude_dir(command):
     return bool(CLAUDE_REACH.search(flat) or home_sweep(flat))
 
 
-START_CALL = re.compile(r"\bniten\.py['\"]?\s+['\"]?start\b")
-SHELL_ACTIVE = re.compile(r"[*?\[\]{}\n\r]")  # globs, braces and line breaks: the shell reads them otherwise
+SHELL_ACTIVE = re.compile(r"[$`*?\[\]{}#\n\r]")  # expansions, globs, braces, comments, line breaks
 
 
 class ArgsError(Exception):
@@ -1483,35 +1490,51 @@ def add_start_args(p):
     p.add_argument("--unapproved", action="store_true", help="run a plan without an approval receipt")
 
 
-def start_call(command):
-    """The arguments of a `niten.py start` call, read as start reads them; None when the
-    shell could make them something else."""
-    if not NITEN_CALL.match(command) or SHELL_ACTIVE.search(command):
+def niten_call(command):
+    """(subcommand, arguments) when the command is one plain call of niten.py, read word
+    by word as the shell reads it, quotes and escapes included; None for anything else
+    (several commands, redirections, expansions, globs, braces, comments)."""
+    if not command or SHELL_ACTIVE.search(command):
         return None
     try:
-        words = shlex.split(command)
-        i = next(n for n, w in enumerate(words) if w.endswith("niten.py"))
-        if words[i + 1:i + 2] != ["start"]:
-            return None
+        lex = shlex.shlex(command, posix=True, punctuation_chars=True)
+        lex.whitespace_split, lex.commenters = True, ""
+        words = list(lex)
+    except ValueError:
+        return None
+    if any(w and set(w) <= set("();<>|&") for w in words):
+        return None
+    i = 1 if words and re.fullmatch(r"python[0-9.]*", os.path.basename(words[0])) else 0
+    if len(words) < i + 2 or os.path.basename(words[i]) != "niten.py":
+        return None
+    return words[i + 1], words[i + 2:]
+
+
+def pending_path(sid):
+    return os.path.join(PENDING_DIR, re.sub(r"[^A-Za-z0-9_.-]", "_", sid) + ".json")
+
+
+def head_of(path):
+    return git(path, "rev-parse", "HEAD") if path and os.path.isdir(path) else ""
+
+
+def repo_lines(repos):
+    return "; ".join(f"{name}: {r['path']} ("
+                     + (f"branch {git(r['path'], 'rev-parse', '--abbrev-ref', 'HEAD')}, HEAD {r['head'][:12]}"
+                        if r["head"] else "not a git repository") + ")"
+                     for name, r in repos.items())
+
+
+def start_gate(words, tool_input, where_, cwd, sid):
+    """Starting binds a session to repositories, and the receipt does not say where they
+    are: the user approves the exact map, each path resolved, with its branch and HEAD.
+    The hook keeps what it showed them, and start binds only exactly that."""
+    try:
         p = StrictParser(prog="niten.py start", add_help=False)
         add_start_args(p)
-        return p.parse_args(words[i + 2:])
-    except (ValueError, StopIteration, ArgsError):
-        return None
-
-
-def start_decision(command, tool_input, where_, cwd):
-    """Starting binds a session to repositories, and the receipt does not say where they
-    are: the user approves the exact map the command gives, with each one's branch and
-    HEAD, whatever the manifest or the working directory suggest."""
-    args = start_call(command)
-    if args is None:
-        decision("deny", f"Niten: this command names `niten.py start` but is not a plain call of it. Start a "
-                         f"session with `python3 {SCRIPT} start --plan PLAN --repo NAME=/absolute/path ...` as a "
-                         f"command of its own with literal arguments (no $, `, globs or braces), so the user sees "
-                         f"exactly which repositories it binds. A command that only searches or shows text should "
-                         f"leave those words out.")
-        return
+        args = p.parse_args(words)
+    except ArgsError:
+        return  # start refuses these arguments itself
     overrides = [text for flag, text in (("restart", "archives the earlier session (--restart)"),
                                          ("unapproved", "skips the approval check (--unapproved)"))
                  if getattr(args, flag)]
@@ -1523,14 +1546,14 @@ def start_decision(command, tool_input, where_, cwd):
         if overrides:
             explained(tool_input, "a Niten override", where_)
         return
-    plan = os.path.realpath(os.path.join(cwd or "", os.path.expanduser(args.plan)))
+    plan = os.path.realpath(os.path.join(cwd or os.getcwd(), os.path.expanduser(args.plan)))
     try:
         with open(plan) as f:
             aliases = plan_repos(f.read())[1]
     except OSError:
         aliases = {}
     by_alias = {a: n for n, a in aliases.items()}
-    lines = []
+    repos = {}
     for spec in args.repo:
         k, _, v = spec.partition("=")
         path = os.path.expanduser(v)
@@ -1538,18 +1561,85 @@ def start_decision(command, tool_input, where_, cwd):
             decision("deny", f"Niten: --repo {spec}: give the absolute path, as the user confirmed it.")
             return
         real = os.path.realpath(path)
-        head = git(real, "rev-parse", "--short=12", "HEAD") if os.path.isdir(real) else ""
-        at = f"branch {git(real, 'rev-parse', '--abbrev-ref', 'HEAD')}, HEAD {head}" if head else \
-            "not a git repository"
-        lines.append(f"{by_alias.get(k, k)}: {real} ({at})")
-    reason = (f"Niten {where_}: start a session for {plan}, bound to these repositories: " + "; ".join(lines)
-              + ". Approve only if these are the right ones.")
+        repos[by_alias.get(k, k)] = {"path": real, "head": head_of(real)}
+    save_json(pending_path(sid), {"kind": "start", "plan": plan, "repos": repos, "restart": bool(args.restart),
+                                  "unapproved": bool(args.unapproved), "time": time.time()})
+    reason = (f"Niten {where_}: start a session for {plan}, bound to these repositories: {repo_lines(repos)}. "
+              f"Approve only if these are the right ones.")
     if overrides:
         reason += " It also " + " and ".join(overrides) + "."
     if explanation:
         reason += " " + explanation
     decision("ask", reason)
+
+
+def attach_gate(words, where_, cwd, sid):
+    """Attaching makes the hooks guard a session that may have started without a prompt
+    (outside Claude Code): the user approves its repositories here, as at a start."""
+    try:
+        p = StrictParser(prog="niten.py attach", add_help=False)
+        p.add_argument("--state", required=True)
+        args = p.parse_args(words)
+    except ArgsError:
+        return  # attach refuses these arguments itself
+    d = os.path.realpath(os.path.join(cwd or os.getcwd(), os.path.expanduser(args.state)))
+    st = load_json(os.path.join(d, "state.json"))
+    if not isinstance(st, dict) or not isinstance(st.get("repos"), dict):
+        return  # attach refuses without a session
+    repos = {n: {"path": r.get("path", ""), "head": head_of(r.get("path", ""))} for n, r in st["repos"].items()}
+    save_json(pending_path(sid), {"kind": "attach", "state": d, "plan": st.get("plan"), "repos": repos,
+                                  "time": time.time()})
+    decision("ask", f"Niten {where_}: attach the Niten session in {d} (plan {st.get('plan')}) to this Claude "
+                    f"session; it is bound to these repositories: {repo_lines(repos)}. Approve only if these are "
+                    f"the right ones.")
+
+
+def niten_gate(command, tool_input, where_, data):
+    """Put a plain start or attach call to the user; True if it was one."""
+    call = niten_call(command)
+    if not call or call[0] not in ("start", "attach"):
+        return False
+    sid, cwd = data.get("session_id", ""), data.get("cwd")
+    if call[0] == "start":
+        start_gate(call[1], tool_input, where_, cwd, sid)
+    else:
+        attach_gate(call[1], where_, cwd, sid)
+    return True
+
+
+def take_approval(what, expected):
+    """Go ahead only with what the user approved: the PreToolUse hook kept what the
+    permission prompt showed them, for one use. Outside Claude Code there is no prompt,
+    and the hooks guard nothing until an attach, which is approved in turn."""
+    sid = session_id()
+    if not sid:
+        return
+    path = pending_path(sid)
+    shown = load_json(path)
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+    fresh = isinstance(shown, dict) and isinstance(shown.get("time"), (int, float)) \
+        and time.time() - shown["time"] <= PENDING_TTL
+    if not fresh or shown.get("kind") != what:
+        die(f"this {what} was not put to the user: run `python3 {SCRIPT} {what} ...` as a Bash command of its own "
+            f"with literal arguments, so a permission prompt shows them what it binds")
+    differs = [k for k, v in expected.items() if shown.get(k) != v]
+    if differs:
+        die(f"this {what} is not what the user approved (it differs in: {', '.join(differs)}); run it again so "
+            f"they see what it binds now")
 INTERPRETER = re.compile(r"\b(python[0-9.]*|node|ruby|perl|bash|sh|zsh|osascript|exec|eval|source)\b")
+
+
+NITEN_HOME_DENIAL = ("Niten: its own files (~/.claude/niten: the session registry, what the user approved in a "
+                     "permission prompt and the key that signs the log) are written only by Niten itself.")
+
+
+def touches_niten_home(command):
+    rel = os.path.relpath(NITEN_HOME, HOME)
+    forms = [NITEN_HOME, "~/" + rel, "$HOME/" + rel, "${HOME}/" + rel]
+    return any(f in command for f in forms) or any(k in command for k in key_mentions())
 
 
 def key_mentions():
@@ -1574,8 +1664,9 @@ def cmd_hook_pretooluse(args):
     log stays unread; delivery only after the final review of the exact commits;
     important actions go to the user with the executor's explanation, even where the
     permission settings would allow them; protected files are not edited by hand.
-    Starting a session is put to the user with the exact repositories it binds, before a
-    session exists too. Nothing else happens outside a session."""
+    Starting or attaching a session is put to the user with the exact repositories it
+    binds, before a session exists too, and Niten's own files are off limits at all
+    times. Nothing else happens outside a session."""
     data = hook_input()
     if not data:
         return
@@ -1584,8 +1675,11 @@ def cmd_hook_pretooluse(args):
     command = tool_input.get("command", "") if tool == "Bash" else ""
     d, st = active(data)
     if not st:
-        if command and START_CALL.search(command):
-            start_decision(command, tool_input, "(no session yet)", data.get("cwd"))
+        if command and touches_niten_home(command) or tool in FILE_TOOLS and \
+                within(os.path.expanduser(tool_input.get(FILE_TOOLS[tool]) or "/"), NITEN_HOME):
+            decision("deny", NITEN_HOME_DENIAL)
+        elif command:
+            niten_gate(command, tool_input, "(no session yet)", data)
         return
     if command and HOOK_CALL.search(command):
         decision("deny", "Niten: the hooks (niten.py hook-*) are run by Claude Code itself, never by the session.")
@@ -1629,8 +1723,7 @@ def cmd_hook_pretooluse(args):
 
     if tool != "Bash":
         return
-    if START_CALL.search(command):
-        start_decision(command, tool_input, where(st), data.get("cwd"))
+    if niten_gate(command, tool_input, where(st), data):
         return
     if bash_touches_protected(command, d, st):
         decision("deny", "Niten: this command would change the session's record, the approved plan or Claude's "
@@ -1741,8 +1834,14 @@ def cmd_hook_posttooluse(args):
 
 def cmd_hook_userprompt(args):
     """Record the user's message for the reviewer; a pause lasts until the user
-    answers, and their message resumes the session."""
+    answers, and their message resumes the session. A message also ends what a start or
+    attach prompt showed: an approval is good only for the call it was given for."""
     data = hook_input()
+    if data:
+        try:
+            os.remove(pending_path(data["session_id"]))
+        except OSError:
+            pass
     d, st = active(data) if data else (None, None)
     if not st:
         return
