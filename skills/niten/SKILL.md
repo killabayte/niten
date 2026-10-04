@@ -92,13 +92,21 @@ are or to restart the session that way.
    - Propose a work branch per repo you will change (named after the ticket key, from
      the up-to-date default branch) and ask the user to confirm before switching
      branches or touching a dirty tree.
-4. `niten.py start --plan <plan> [--repo NAME=PATH ...]`. It refuses a plan without its
-   approval receipt (and runs `shogun verify` when Shogun is installed); only the user
-   can choose `--unapproved`. Run it from this Claude Code session: the hooks guard only
-   a session bound to it. Repositories are found by `--repo`, the plan's
-   `<plan>.manifest.json`, `$NITEN_WORKSPACE/<name>`, then `<cwd>/<name>`. It records
-   each repo's base commit and pre-existing changes (not part of your change) and
-   registers the session for this Claude session.
+   - Settle with the user which directory each repository is: `niten.py start --plan
+     <plan>` without `--repo` only proposes a map (from the plan's manifest,
+     `$NITEN_WORKSPACE` and the working directory) and stops. These are hints: Shogun's
+     receipt does not cover where the repositories are. Show the user the map and let
+     them confirm or correct it.
+4. `niten.py start --plan <plan> --repo NAME=/absolute/path ...`, one `--repo` for every
+   repository the plan names, as the user confirmed them. A hook puts the exact map
+   (each path with its branch and HEAD) to the user in a permission prompt, and `start`
+   goes ahead only if it binds exactly what the prompt showed: run it as a plain command
+   with literal arguments, or it refuses. `start` refuses a plan without its approval receipt,
+   checks the receipt (and the manifest, if any) with `shogun verify`, and refuses when
+   the check fails or Shogun is not on PATH (then ask the user to install it); only the
+   user can choose `--unapproved`. Run it from this Claude Code session: the hooks guard
+   only a session bound to it. It records each repo's base commit and pre-existing
+   changes (not part of your change) and registers the session for this Claude session.
 5. Tell the user the plan in a few lines: steps, which are outward-facing, what access
    you expect to need. Ask for anything you already know you will need (e.g. a cloud
    login) before you begin.
@@ -156,13 +164,14 @@ are or to restart the session that way.
 
 ### Interruptions
 
-- Continue after a restart or `/clear`: `niten.py attach --state <plan>.niten`, then
+- Continue after a restart or `/clear`: `niten.py attach --state <plan>.niten` (the user
+  approves the session's repositories in a permission prompt, as at a start), then
   `niten.py status`.
-- Begin again: `niten.py start --plan <plan> --restart` archives the old session (the
+- Begin again: `niten.py start --plan <plan> --repo ... --restart` archives the old session (the
   user decides; it goes through a permission prompt). Abandon: `niten.py finish --abort`
   (likewise).
 - Settings (environment): `NITEN_REVIEW_MODEL` (default `gpt-6.1-sol`),
   `NITEN_REVIEW_EFFORT` (default `high`), `NITEN_REVIEW_TIMEOUT` seconds (default 1800),
   `NITEN_CODEX` (path to codex; default: Shogun's `codex_command`, then PATH),
-  `NITEN_WORKSPACE` (where repositories live). Extra commands to put to the user:
+  `NITEN_WORKSPACE` (where to look when proposing a repository map). Extra commands to put to the user:
   `~/.claude/niten/config.json`, `{"ask": ["<regex>", ...]}`.
