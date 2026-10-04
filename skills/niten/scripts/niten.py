@@ -919,10 +919,19 @@ def cmd_start(args):
         if not os.path.exists(receipt):
             die(f"no approval receipt {receipt}: the plan is not approved; ask the user (only they can allow "
                 f"--unapproved)")
-        if shutil.which("shogun"):
-            v = subprocess.run(["shogun", "verify", plan], capture_output=True, text=True)
-            if v.returncode != 0:
-                die("shogun verify failed: " + (v.stdout + v.stderr).strip()[-500:])
+        # The receipt is only as good as its check: without Shogun nothing proves the plan
+        # is the one that was approved, so Niten does not start.
+        shogun = shutil.which("shogun")
+        if not shogun:
+            die("shogun not found on PATH: the plan's approval is checked with `shogun verify`, and Niten does not "
+                "start without that check; install Shogun (https://github.com/killabayte/shogun) on PATH, or ask "
+                "the user (only they can allow --unapproved)")
+        try:
+            v = subprocess.run([shogun, "verify", plan], capture_output=True, text=True)
+        except OSError as e:
+            die(f"shogun verify could not run ({shogun}): {e}")
+        if v.returncode != 0:
+            die("shogun verify failed: " + (v.stdout + v.stderr).strip()[-500:])
     names, aliases = plan_repos(text)
     paths = {}
     for spec in args.repo or []:
