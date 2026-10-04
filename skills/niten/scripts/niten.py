@@ -1674,15 +1674,15 @@ def cmd_hook_pretooluse(args):
     tool_input = data.get("tool_input") or {}
     command = tool_input.get("command", "") if tool == "Bash" else ""
     d, st = active(data)
+    if command and HOOK_CALL.search(command):  # a hook run by hand could fake a prompt's approval
+        decision("deny", "Niten: the hooks (niten.py hook-*) are run by Claude Code itself, never by the session.")
+        return
     if not st:
         if command and touches_niten_home(command) or tool in FILE_TOOLS and \
                 within(os.path.expanduser(tool_input.get(FILE_TOOLS[tool]) or "/"), NITEN_HOME):
             decision("deny", NITEN_HOME_DENIAL)
         elif command:
             niten_gate(command, tool_input, "(no session yet)", data)
-        return
-    if command and HOOK_CALL.search(command):
-        decision("deny", "Niten: the hooks (niten.py hook-*) are run by Claude Code itself, never by the session.")
         return
     if command and any(k in command for k in key_mentions()):
         decision("deny", "Niten: the key that signs the command log is not readable in a session.")

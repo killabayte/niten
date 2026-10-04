@@ -503,7 +503,8 @@ class HookTest(Base):
         self.assertEqual(self.pre("Read", file_path=key)["permissionDecision"], "deny")
         self.assertEqual(self.pre("Grep", pattern="x", path=os.path.join(self.home, ".claude"))["permissionDecision"],
                          "deny")
-        self.assertIsNone(self.bash(f"python3 {SCRIPT} hook-stop", session="another"))  # no session: inert
+        self.assertEqual(self.bash(f"python3 {SCRIPT} hook-stop", session="another")["permissionDecision"],
+                         "deny")  # no session either: a hook run by hand could fake a prompt's approval
 
     def test_commands_are_logged_signed_with_secrets_masked(self):
         secret = "TEST_ONLY_" + "A" * 30
@@ -581,6 +582,8 @@ class GateTest(Base):
             self.assertNotEqual(r.returncode, 0, hidden)  # ...start refuses
             self.assertIn("was not put to the user", r.stderr)
         self.assertFalse(os.path.exists(self.state))
+        fake = f"python3 {shlex.quote(SCRIPT)} hook-pretooluse < prompt.json"  # a hook run by hand, before any session
+        self.assertEqual(self.bash(fake, session="other")["permissionDecision"], "deny")
 
     def test_what_changed_after_the_prompt_is_refused(self):
         app, infra = os.path.join(self.ws, "app"), os.path.join(self.ws, "infra")
