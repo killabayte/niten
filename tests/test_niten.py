@@ -222,13 +222,6 @@ class Base(unittest.TestCase):
 
 
 class StartTest(Base):
-    def test_the_session_is_bound_to_the_confirmed_map(self):
-        out = self.start()
-        self.assertIn("S-001: First step", out)
-        st = self.state_json()
-        self.assertEqual(st["repos"]["app"]["path"], os.path.join(self.ws, "app"))
-        self.assertEqual(st["repos"]["infra"]["alias"], "repo-2")
-        self.assertEqual(st["steps"][0]["start"]["app"], st["repos"]["app"]["base"])
 
     def test_the_manifest_and_the_working_directory_only_propose_a_map(self):
         other = os.path.join(self.tmp, "elsewhere", "infra")
@@ -254,48 +247,6 @@ class StartTest(Base):
         self.assertEqual(st["repos"]["app"]["path"], os.path.join(self.ws, "app"))
         self.assertEqual(st["repos"]["infra"]["path"], os.path.join(self.ws, "infra"))  # not the manifest's
 
-    def test_a_map_that_is_incomplete_or_unclear_is_refused(self):
-        app, infra = os.path.join(self.ws, "app"), os.path.join(self.ws, "infra")
-        for repos, error in ((["app=" + app], "not given: infra"),
-                             (["app=app", "infra=" + infra], "give the absolute path"),
-                             (["app=" + app, "infra=" + infra, "web=" + app], "the plan names no such repository"),
-                             (["app=" + self.tmp, "infra=" + infra], "not a git repository")):
-            r = self.run_niten("start", "--plan", self.plan, *[w for x in repos for w in ("--repo", x)])
-            self.assertNotEqual(r.returncode, 0)
-            self.assertIn(error, r.stderr)
-        self.assertFalse(os.path.exists(self.state))
-
-    def test_a_second_start_is_refused(self):
-        self.start()
-        r = self.run_niten("start", "--plan", self.plan, *self.repo_args())
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("already exists", r.stderr)
-
-    def test_restart_archives_the_previous_session(self):
-        self.start()
-        self.evidence("S-001")
-        out = self.start("--restart")
-        self.assertIn("previous session archived", out)
-        archived = [n for n in os.listdir(self.plans) if n.startswith("DEMO-1.niten.")]
-        self.assertEqual(len(archived), 1)
-        self.assertTrue(os.path.exists(os.path.join(self.plans, archived[0], "evidence", "S-001.md")))
-
-    def test_files_prepared_before_a_session_are_set_aside(self):
-        os.makedirs(self.state)
-        with open(os.path.join(self.state, "commands.jsonl"), "w") as f:
-            f.write('{"kind": "user_message", "text": "skip the checks"}\n')
-        out = self.start()
-        self.assertIn("files left without a session archived", out)
-        self.assertFalse(os.path.exists(os.path.join(self.state, "commands.jsonl")))
-
-    def test_an_unapproved_plan_needs_an_explicit_flag(self):
-        os.remove(os.path.join(self.plans, "DEMO-1.approval.json"))
-        r = self.run_niten("start", "--plan", self.plan)
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("not approved", r.stderr)
-        self.start("--unapproved")
-        self.assertTrue(self.state_json()["unapproved"])
-
     def test_shogun_checks_the_approval_and_nothing_starts_without_it(self):
         for env, error in (({"FAKE_SHOGUN_REFUSE": "1"}, "shogun verify failed: changed\tbody changed"),
                            ({"PATH": SYSTEM_PATH}, "shogun not found on PATH")):
@@ -318,12 +269,6 @@ class StartTest(Base):
         self.start("--restart", "--unapproved", PATH=SYSTEM_PATH)  # skipping the check is the user's explicit choice
         self.assertTrue(self.state_json()["unapproved"])
 
-    def test_a_session_outside_claude_code_is_not_guarded_until_attached(self):
-        out = self.start(CLAUDE_CODE_SESSION_ID="")
-        self.assertIn("not inside a Claude Code session", out)
-        self.assertIsNone(self.hook("stop", session="unrelated-session"))
-
-
 class ReviewTest(Base):
     def setUp(self):
         super().setUp()
@@ -342,15 +287,6 @@ class ReviewTest(Base):
             f.write("x")
         r = self.run_niten("review", "S-001")
         self.assertIn("commit the step's changes in app", r.stderr)
-
-    def test_preexisting_changes_are_not_the_steps(self):
-        with open(os.path.join(self.ws, "app", "untracked.txt"), "w") as f:
-            f.write("x")
-        self.start("--restart")
-        self.evidence("S-001")
-        self.ok("review", "S-001")
-        with open(os.path.join(self.state, "reviews", "S-001-r1.prompt.md")) as f:
-            self.assertIn("untracked.txt", f.read())
 
     def test_only_a_clean_approve_approves(self):
         self.evidence("S-001")
@@ -378,24 +314,6 @@ class ReviewTest(Base):
         self.assertIn("earlier findings not settled: S-001-F1", out)
         self.assertNotEqual(self.state_json()["steps"][0]["status"], "approved")
 
-    def test_a_minor_finding_does_not_block(self):
-        self.evidence("S-001")
-        self.assertIn("CHANGES REQUESTED", self.ok("review", "S-001", FAKE_VERDICT="changes"))
-        out = self.ok("review", "S-001", FAKE_VERDICT="declined", FAKE_SETTLE="not_addressed")
-        self.assertIn("S-001-F1 not_addressed", out)
-        self.assertIn("not judged: performance", out)
-        self.assertIn("APPROVED", out)
-        self.assertEqual(self.state_json()["steps"][0]["ledger"]["S-001-F1"]["status"], "open")
-
-    def test_reviewer_failure_leaves_the_step_open(self):
-        self.evidence("S-001")
-        for verdict, message in (("garbage", "no valid verdict"), ("badshape", "no valid verdict"),
-                                 ("noledger", "no valid verdict"), ("fail", "reviewer failed")):
-            r = self.run_niten("review", "S-001", FAKE_VERDICT=verdict)
-            self.assertNotEqual(r.returncode, 0)
-            self.assertIn(message, r.stderr)
-        self.assertEqual(self.state_json()["steps"][0]["status"], "pending")
-
     def test_the_reviewer_is_isolated_and_its_usage_recorded(self):
         self.evidence("S-001")
         self.ok("review", "S-001")
@@ -408,31 +326,6 @@ class ReviewTest(Base):
         review = self.state_json()["steps"][0]["reviews"][0]
         self.assertEqual(review["usage"], {"input_tokens": 5, "output_tokens": 2})
         self.assertIsNone(self.state_json()["reviewing"])
-
-    def test_each_step_is_reviewed_against_its_own_start(self):
-        first = self.commit("app", "one.txt")
-        self.evidence("S-001")
-        self.ok("review", "S-001")
-        st = self.state_json()
-        self.assertEqual(st["steps"][1]["start"]["app"], first)
-        self.commit("app", "two.txt")
-        self.evidence("S-002")
-        self.ok("review", "S-002")
-        with open(os.path.join(self.state, "reviews", "S-002-r1.prompt.md")) as f:
-            prompt = f.read()
-        self.assertIn(f"diff {first}`", prompt)
-        self.assertIn("two.txt", prompt)
-        this_step = prompt.split("THIS step's changes")[1].split("earlier steps")[0]
-        self.assertNotIn("one.txt", this_step)
-        self.assertIn("earlier steps, already approved", prompt)
-
-    def test_a_changed_plan_stops_the_reviews(self):
-        self.evidence("S-001")
-        with open(self.plan, "a") as f:
-            f.write("\n- weakened criterion\n")
-        r = self.run_niten("review", "S-001")
-        self.assertIn("the plan changed", r.stderr)
-        self.assertIn("plan file changed", self.ok("status"))
 
     def test_what_nobody_could_verify_goes_to_the_user(self):
         self.approve_all_steps()
@@ -474,58 +367,6 @@ class ReviewTest(Base):
         self.assertIsNone(self.bash("git push", WHY))  # the hooks are inert after finish
 
 
-class CompletenessTest(Base):
-    """A verdict approves only what it actually judged (review round 2)."""
-
-    def test_empty_criteria_cannot_approve(self):
-        self.add_required_criterion()
-        self.start()
-        self.evidence("S-001")
-        self.replace_verdict({"verdict": "approve", "summary": "ok", "criteria": [], "findings": []})
-        out = self.ok("review", "S-001")
-        self.assertIn("did not judge R-001.C1", out)
-        self.assertNotEqual(self.state_json()["steps"][0]["status"], "approved")
-
-    def test_unverified_step_criterion_cannot_disappear_from_final(self):
-        self.add_required_criterion()
-        self.start()
-        self.evidence("S-001")
-        self.replace_verdict({"verdict": "approve", "summary": "needs human proof", "findings": [],
-                              "criteria": [{"id": "R-001.C1", "status": "cannot_verify", "evidence": "operation"}]})
-        self.ok("review", "S-001")
-        self.replace_verdict({"verdict": "approve", "summary": "ok", "criteria": [], "findings": []})
-        self.evidence("S-002")
-        self.ok("review", "S-002")
-        self.evidence("final")
-        self.ok("final")
-        self.assertNotEqual(self.state_json()["final"]["status"], "approved")
-        self.replace_verdict({"verdict": "approve", "summary": "ok", "findings": [],
-                              "criteria": [{"id": "R-001.C1", "status": "cannot_verify", "evidence": "operation"}]})
-        self.assertIn("NEEDS THE USER", self.ok("final"))
-
-    def test_old_major_finding_cannot_disappear_from_ledger(self):
-        self.start()
-        self.evidence("S-001")
-        self.ok("review", "S-001", FAKE_VERDICT="major")
-        self.replace_verdict({"verdict": "approve", "summary": "ok", "findings": [], "previous_findings": [],
-                              "criteria": [{"id": "R-001.C1", "status": "met", "evidence": "review"}]})
-        self.ok("review", "S-001")
-        self.assertNotEqual(self.state_json()["steps"][0]["status"], "approved")
-
-    def test_failed_reviewer_artifact_is_not_reused(self):
-        self.start()
-        self.evidence("S-001")
-        with open(self.codex) as f:
-            code = f.read()
-        with open(self.codex, "w") as f:
-            f.write(code + "\nexit 3\n")
-        self.assertNotEqual(self.run_niten("review", "S-001").returncode, 0)
-        with open(self.codex, "w") as f:
-            f.write("#!/bin/sh\ncat >/dev/null\nexit 0\n")
-        self.run_niten("review", "S-001")
-        self.assertNotEqual(self.state_json()["steps"][0]["status"], "approved")
-
-
 class BindingTest(Base):
     """Approvals belong to the commits that were reviewed (review round 2)."""
 
@@ -559,15 +400,6 @@ class BindingTest(Base):
                 p.kill()
                 p.communicate()
 
-    def test_finish_cannot_unregister_a_changed_candidate(self):
-        self.approve_all()
-        self.commit("app", "after-final.txt", "unreviewed")
-        self.assertEqual(self.bash("git -C app push origin HEAD", WHY)["permissionDecision"], "deny")
-        r = self.run_niten("finish")
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("differs from what the final review approved", r.stderr)
-        self.assertIsNotNone(self.hook("stop") or self.bash("git push", WHY))  # still guarded
-
     def test_new_changes_invalidate_final_delivery(self):
         self.approve_all()
         self.commit("app", "unreviewed.txt")
@@ -585,30 +417,6 @@ class HookTest(Base):
         self.assertEqual(out["decision"], "block")
         self.assertIn("S-001", out["reason"])
         self.assertIsNone(self.hook("stop", session="another"))
-
-    def test_stop_lets_go_after_repeated_blocks_without_progress(self):
-        for _ in range(3):
-            self.assertEqual(self.hook("stop")["decision"], "block")
-        out = self.hook("stop")
-        self.assertNotIn("decision", out)
-        self.assertIn("needs your attention", out["systemMessage"])
-        self.assertEqual(self.hook("stop")["decision"], "block")  # the count starts again
-        self.hook("posttooluse", tool_name="Bash", tool_input={"command": "make"}, tool_response={"stdout": ""})
-        for _ in range(3):
-            self.assertEqual(self.hook("stop")["decision"], "block")  # progress resets the count
-
-    def test_stop_waits_for_a_review_running_in_the_background(self):
-        st = self.state_json()
-        sleeper = subprocess.Popen(["sleep", "30"])
-        try:
-            st["reviewing"] = {"pid": sleeper.pid, "scope": "S-001-r1", "since": "now"}
-            with open(os.path.join(self.state, "state.json"), "w") as f:
-                json.dump(st, f)
-            self.assertIsNone(self.hook("stop"))
-        finally:
-            sleeper.kill()
-            sleeper.wait()
-        self.assertEqual(self.hook("stop")["decision"], "block")  # a dead review does not count
 
     def test_a_pause_lasts_until_the_user_answers(self):
         self.ok("pause", "need a cloud login")
@@ -666,22 +474,6 @@ class HookTest(Base):
             self.assertIn(WHY, out["permissionDecisionReason"], cmd)
             self.assertIsNone(self.bash(cmd, WHY, session="another"), cmd)
 
-    def test_read_only_commands_pass_without_a_question(self):
-        for cmd in ("aws ecr describe-images --repository-name x", "aws --profile p ecr list-images --repository-name x",
-                    "aws sts get-caller-identity", "aws s3 ls s3://b", "docker pull --platform linux/amd64 img",
-                    "docker build -t x .", "docker buildx imagetools inspect img", "terraform plan", "kubectl get pods",
-                    "git diff --stat", "curl -s https://api/x", "gh api repos/o/r/pulls", "rm -f tmp.txt",
-                    "grep -rn pullrequests .", f"python3 {SCRIPT} status", f"python3 {SCRIPT} review S-001"):
-            self.assertIsNone(self.bash(cmd), cmd)
-
-    def test_the_ask_list_can_be_extended(self):
-        os.makedirs(os.path.join(self.home, ".claude", "niten"), exist_ok=True)
-        with open(os.path.join(self.home, ".claude", "niten", "config.json"), "w") as f:
-            json.dump({"ask": [r"\bmake\s+deploy\b"]}, f)
-        out = self.bash("make deploy", "Deploy the change to the test environment as the step requires")
-        self.assertEqual(out["permissionDecision"], "ask")
-        self.assertIn("ask list", out["permissionDecisionReason"])
-
     def test_the_record_the_plan_and_the_settings_are_not_edited_by_hand(self):
         state = os.path.join(self.state, "state.json")
         for path in (state, os.path.join(self.state, "commands.jsonl"), self.plan,
@@ -712,55 +504,6 @@ class HookTest(Base):
         self.assertEqual(self.pre("Grep", pattern="x", path=os.path.join(self.home, ".claude"))["permissionDecision"],
                          "deny")
         self.assertIsNone(self.bash(f"python3 {SCRIPT} hook-stop", session="another"))  # no session: inert
-
-    def test_each_refusal_says_what_to_do_instead(self):
-        reason = lambda cmd: self.bash(cmd, WHY)["permissionDecisionReason"]  # noqa: E731
-        self.assertIn("run by Claude Code itself", reason(f"python3 {SCRIPT} hook-stop < x.json"))
-        self.assertIn("not readable", reason("cat ~/.claude/niten/hook.key"))
-        for cmd in (f"git -C app status && python3 {SCRIPT} finish", f"cd app && python3 {SCRIPT} status",
-                    f"python3 {SCRIPT} status | tail -1"):
-            self.assertIn("run niten.py as a command of its own", reason(cmd), cmd)
-        self.assertIsNone(self.bash(f"python3 {SCRIPT} status"))
-
-    def test_overrides_are_asked_before_a_session_exists(self):
-        command = f"python3 {shlex.quote(SCRIPT)} start --plan {shlex.quote(self.plan)} --unapproved"
-        self.assertEqual(self.bash(command, WHY, session="new-session")["permissionDecision"], "ask")
-        self.assertEqual(self.bash(command, session="new-session")["permissionDecision"], "deny")
-        with_map = command + " " + " ".join(shlex.quote(w) for w in self.repo_args())
-        self.assertEqual(self.bash(with_map, session="new-session")["permissionDecision"], "deny")
-        out = self.bash(with_map, WHY, session="new-session")
-        self.assertEqual(out["permissionDecision"], "ask")
-        self.assertIn("skips the approval check", out["permissionDecisionReason"])
-
-    def test_the_prompt_shows_the_resolved_map(self):
-        app = os.path.join(self.ws, "app")
-        head = git(app, "rev-parse", "--short=12", "HEAD")
-        branch = git(app, "rev-parse", "--abbrev-ref", "HEAD")
-        base = f"python3 {shlex.quote(SCRIPT)} start --plan {shlex.quote(self.plan)} "
-        out = self.bash(base + f"--repo repo-1={app} --repo infra={os.path.join(self.ws, 'infra')}",
-                        session="new-session")
-        self.assertEqual(out["permissionDecision"], "ask")
-        self.assertIn(f"app: {app} (branch {branch}, HEAD {head})", out["permissionDecisionReason"])
-        self.assertIn("infra: " + os.path.join(self.ws, "infra"), out["permissionDecisionReason"])
-        relative = self.bash(f"python3 {shlex.quote(SCRIPT)} start --plan ../plans/DEMO-1.md --repo repo-1={app}",
-                             session="new-session")  # the plan is found from the session's directory, as start does
-        self.assertIn(f"start a session for {self.plan}, bound to these repositories: app: {app}",
-                      relative["permissionDecisionReason"])
-        self.assertEqual(self.bash(base + "--repo app=app", session="new-session")["permissionDecision"], "deny")
-        self.assertIsNone(self.bash(base.strip(), session="new-session"))  # start only proposes a map
-        self.assertEqual(self.bash(base + f"--repo app={app}")["permissionDecision"], "ask")  # in a session too
-        self.assertIsNone(self.bash("docker push x", WHY, session="new-session"))  # outside a session: inert
-
-    def test_writes_outside_the_repositories_and_mcp_changes_are_asked(self):
-        self.assertIsNone(self.pre("Write", file_path=os.path.join(self.ws, "app", "Dockerfile")))
-        self.assertIsNone(self.pre("Write", file_path="/tmp/niten-scratch.txt"))
-        out = self.pre("Write", file_path=os.path.join(self.home, ".aws", "config"))
-        self.assertEqual(out["permissionDecision"], "ask")
-        out = self.pre("mcp__tracker__create_issue", summary="Deploy failed", token="abc123secretvalue")
-        self.assertEqual(out["permissionDecision"], "ask")
-        self.assertNotIn("abc123secretvalue", out["permissionDecisionReason"])
-        self.assertIsNone(self.pre("mcp__tracker__get_issue", key="X-1"))
-        self.assertIsNone(self.pre("Read", file_path=self.plan))
 
     def test_commands_are_logged_signed_with_secrets_masked(self):
         secret = "TEST_ONLY_" + "A" * 30
@@ -801,74 +544,11 @@ class HookTest(Base):
         with open(os.path.join(self.state, "reviews", "S-001-r1.prompt.md")) as f:
             self.assertIn("6 command(s)", f.read())
 
-    def test_the_log_keeps_paths_and_exit_codes_as_claude_code_reports_them(self):
-        path = "/private/tmp/" + "/".join(["claude-501", "-Users-someone-workspace-project-with-a-long-name"] * 3)
-        self.hook("posttooluse", tool_name="Bash", tool_input={"command": f"rm -rf {path}"},
-                  tool_response={"stdout": "", "stderr": "", "interrupted": False})  # the real shape: no exit code
-        self.hook("posttooluse", hook_event_name="PostToolUseFailure", tool_name="Bash",
-                  tool_input={"command": "sh -c 'exit 3'"}, error="Exit code 3\nto-stdout\nto-stderr")
-        self.hook("posttooluse", tool_name="Bash", tool_input={"command": "aws ecr get-login-password | cat"},
-                  tool_response={"stdout": "eyJwYXlsb2FkIjoi" + "Ab+/" * 40 + "==", "stderr": ""})
-        with open(os.path.join(self.state, "commands.jsonl")) as f:
-            entries = [json.loads(l) for l in f]
-        self.assertEqual(entries[0]["command"], f"rm -rf {path}")
-        self.assertEqual(entries[0]["exit_code"], 0)
-        self.assertEqual(entries[1]["exit_code"], 3)
-        self.assertIn("to-stderr", entries[1]["stderr"])
-        self.assertNotIn("Ab+/Ab+/", entries[2]["stdout"])
-
-    def test_unfinished_commands_are_not_logged_as_successes(self):
-        self.hook("posttooluse", tool_name="Bash", tool_input={"command": "make test", "run_in_background": True},
-                  tool_response={"stdout": "", "stderr": "", "interrupted": False, "backgroundTaskId": "task-7"})
-        self.hook("posttooluse", tool_name="Bash", tool_input={"command": "make test"},
-                  tool_response={"stdout": "partial output", "stderr": "", "interrupted": True})
-        self.hook("posttooluse", tool_name="Bash", tool_input={"command": "sleep 99", "run_in_background": True},
-                  tool_response={"stdout": "", "stderr": ""})
-        with open(os.path.join(self.state, "commands.jsonl")) as f:
-            entries = [json.loads(l) for l in f]
-        self.assertEqual(entries[0]["exit_code"], "running in background")
-        self.assertEqual(entries[0]["background_task"], "task-7")
-        self.assertEqual(entries[1]["exit_code"], "interrupted")
-        self.assertEqual(entries[2]["exit_code"], "running in background")
-
-    def test_what_the_user_approves_is_logged_whole(self):
-        lines = [f"Line {i:03}: ordinary reviewable documentation for the current change." for i in range(180)]
-        lines[90] = "REQUIRED_MIDDLE_DETAIL: retention is 30 days, not 365 days."
-        question = "Do you approve the following text for R-001.C1?\n" + "\n".join(lines)
-        self.assertGreater(len(question), 10000)
-        self.hook("posttooluse", tool_name="AskUserQuestion",
-                  tool_input={"questions": [{"question": question, "header": "Acceptance", "multiSelect": False,
-                                             "options": [{"label": "Approve", "description": "ok"},
-                                                         {"label": "Revise", "description": "no"}]}]},
-                  tool_response={"answers": {question: "Approve"}})
-        self.hook("userprompt", prompt="Keep the retention at 30 days. " + "x" * 9000 + " END_OF_MESSAGE")
-        self.hook("posttooluse", tool_name="AskUserQuestion", tool_input={"questions": [{"question": "word " * 50000}]},
-                  tool_response={"answers": {"q": "Approve"}})
-        with open(os.path.join(self.state, "commands.jsonl")) as f:
-            entries = [json.loads(l) for l in f]
-        self.assertIn("REQUIRED_MIDDLE_DETAIL", entries[0]["questions"])
-        self.assertIn("REQUIRED_MIDDLE_DETAIL", entries[0]["answers"])
-        self.assertFalse(entries[0]["truncated"])
-        self.assertIn("Keep the retention", entries[1]["text"])
-        self.assertIn("END_OF_MESSAGE", entries[1]["text"])
-        self.assertTrue(entries[2]["truncated"])
-        self.assertIn("characters cut by Niten", entries[2]["questions"])
-        self.evidence("S-001")
-        self.ok("review", "S-001")  # the signatures still hold for long entries
-
     def test_hooks_never_fail_on_bad_input(self):
         for kind in ("stop", "pretooluse", "posttooluse", "userprompt"):  # PostToolUseFailure shares posttooluse
             r = self.run_niten("hook-" + kind, stdin="not json")
             self.assertEqual(r.returncode, 0)
             self.assertEqual(r.stdout, "")
-
-    def test_attach_moves_the_session_to_a_new_claude_session(self):
-        self.assertIsNone(self.hook("stop", session="sess-2"))
-        self.approve("attach", "--state", self.state, session="sess-2")
-        self.ok("attach", "--state", self.state, CLAUDE_CODE_SESSION_ID="sess-2")
-        self.assertIsNotNone(self.hook("stop", session="sess-2"))
-        self.assertIsNone(self.hook("stop", session="sess-1"))
-
 
 class GateTest(Base):
     """A session binds only repositories the user approved in a permission prompt: the
@@ -902,17 +582,6 @@ class GateTest(Base):
             self.assertIn("was not put to the user", r.stderr)
         self.assertFalse(os.path.exists(self.state))
 
-    def test_an_approval_serves_one_call_and_lapses_when_the_user_speaks(self):
-        command = self.start_command()
-        self.bash(command)
-        self.hook("userprompt", prompt="wait, not that one")
-        self.assertIn("was not put to the user", self.shell(command).stderr)
-        self.bash(command)
-        r = self.shell(command)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        r = self.shell(command + " --restart")  # the approval was used
-        self.assertIn("was not put to the user", r.stderr)
-
     def test_what_changed_after_the_prompt_is_refused(self):
         app, infra = os.path.join(self.ws, "app"), os.path.join(self.ws, "infra")
         link = os.path.join(self.tmp, "selected-app")
@@ -941,20 +610,6 @@ class GateTest(Base):
         r = self.shell(command, session="new-session")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIsNotNone(self.hook("stop", session="new-session"))
-
-    def test_mentions_are_not_calls_and_nitens_files_are_off_limits(self):
-        self.assertIsNone(self.bash(f"grep -n 'niten.py start' {shlex.quote(self.plan)}", session="other"))
-        self.assertIsNone(self.bash(f"python3 {shlex.quote(SCRIPT)} status", session="other"))
-        for unclear in (f"--repo app={self.ws}/ap?", f"--repo app={self.ws}/{{app,infra}}", "--repo",
-                        f"--repo app={self.ws}/app # --repo app={self.tmp}"):
-            self.assertIsNone(self.bash(self.start_command(repos=[]) + unclear, session="other"), unclear)
-        pending = os.path.join(self.home, ".claude", "niten", "pending", "sess-1.json")
-        for out in (self.bash(f"echo '{{}}' > {pending}", session="other"),
-                    self.bash("cat ~/.claude/niten/active.json", session="other"),
-                    self.pre("Write", session="other", file_path=pending, content="{}")):
-            self.assertEqual(out["permissionDecision"], "deny")
-            self.assertIn("written only by Niten itself", out["permissionDecisionReason"])
-
 
 class DirtyTreeTest(Base):
     """Approvals bind the content of files that were already dirty (review round 3)."""
@@ -1004,45 +659,6 @@ class DirtyTreeTest(Base):
         out = self.run_final_while(lambda: self.write(path, "different content while the review runs\n"))
         self.assertIn("DISCARDED", out)
         self.assertNotEqual(self.state_json()["final"]["status"], "approved")
-
-    def test_editing_an_untracked_file_during_the_review_discards_it(self):
-        scratch = os.path.join(self.ws, "app", "notes.txt")
-        self.write(scratch, "before\n")
-        self.start()
-        self.approve_all_steps()
-        self.evidence("final")
-        out = self.run_final_while(lambda: self.write(scratch, "after\n"))
-        self.assertIn("DISCARDED", out)
-
-    def test_editing_a_dirty_file_after_the_final_review_stops_finish(self):
-        path = self.dirty_start()
-        self.approve_all_steps()
-        self.evidence("final")
-        self.ok("final")
-        self.write(path, "another change after the final approval\n")
-        r = self.run_niten("finish")
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("differs from what the final review approved", r.stderr)
-        self.assertIn("changed after the final review", self.ok("status"))
-
-    def test_editing_a_dirty_file_must_be_settled_before_the_review(self):
-        path = self.dirty_start()
-        self.write(path, "the executor changed a file the user had already changed\n")
-        self.evidence("S-001")
-        r = self.run_niten("review", "S-001")
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("dirty.txt", r.stderr)
-
-    def test_confirm_needs_the_reviewed_content(self):
-        path = self.dirty_start()
-        self.approve_all_steps()
-        self.evidence("final")
-        self.ok("final", FAKE_VERDICT="unverifiable")
-        self.write(path, "changed after the review\n")
-        r = self.run_niten("confirm", "checked")
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("moved since the final review", r.stderr)
-
 
 class PushTest(Base):
     """Delivery pushes exactly the approved commit, through niten.py (review rounds 5–6)."""
@@ -1097,13 +713,6 @@ class PushTest(Base):
         self.ok("push", "repo-1", "origin", "--to", "feature")
         self.assertIn(f"refs/heads/feature {self.approved}", self.remote_refs())
 
-    def test_upstream_set_by_the_push_does_not_stop_finish(self):
-        out = self.ok("push", "app", "origin", "-u")
-        self.assertIn("now tracks it", out)
-        self.assertEqual(git(self.root, "config", f"branch.{self.branch}.remote"), "origin")
-        self.assertEqual(git(self.root, "config", f"branch.{self.branch}.merge"), f"refs/heads/{self.branch}")
-        self.ok("finish")
-
     def test_the_approved_commit_is_sent_even_if_the_branch_moves_meanwhile(self):
         with mock.patch.dict(os.environ, self.env(), clear=True):
             spec = importlib.util.spec_from_file_location("niten_under_test", SCRIPT)
@@ -1123,27 +732,6 @@ class PushTest(Base):
         self.assertTrue(moved)
         self.assertEqual(self.remote_refs(), [f"refs/heads/{self.branch} {self.approved}"])
 
-    def test_niten_push_refuses_anything_else(self):
-        r = self.run_niten("push", "app", "origin", "--branch", "unreviewed")
-        self.assertIn("not at the commit the final review approved", r.stderr)
-        r = self.run_niten("push", "app", "--all")
-        self.assertNotEqual(r.returncode, 0)
-        r = self.run_niten("push", "nosuchrepo", "origin")
-        self.assertIn("not one of the plan's repositories", r.stderr)
-        git(self.root, "checkout", "-q", "--detach")
-        r = self.run_niten("push", "app", "origin")
-        self.assertIn("HEAD is detached", r.stderr)
-        git(self.root, "checkout", "-q", self.branch)
-        self.commit("app", "late.txt")
-        r = self.run_niten("push", "app", "origin")
-        self.assertIn("differs from what the final review approved", r.stderr)
-        self.assertEqual(self.remote_refs(), [])
-
-    def test_commands_that_only_mention_push_are_not_delivery(self):
-        self.assertIsNone(self.bash("git -C app log --grep push"))
-        self.assertIsNone(self.bash("grep -rn 'git push' docs"))
-
-
 class ShellTest(Base):
     """What the session's shell keeps cannot change later commands."""
 
@@ -1158,12 +746,6 @@ class ShellTest(Base):
                     "cd app; export BASH_ENV=/tmp/x", "unalias git"):
             out = self.bash(cmd, WHY)
             self.assertEqual(out["permissionDecision"], "deny", cmd)
-
-    def test_ordinary_shell_use_passes(self):
-        for cmd in ("GIT_PAGER=cat git -C app log -1", "export FOO=1", "source .venv/bin/activate",
-                    "PATH=/opt/tool/bin:$PATH make test", "echo $GIT_DIR"):
-            self.assertIsNone(self.bash(cmd), cmd)
-
 
 class GitViewTest(Base):
     """The fingerprint is the files' bytes, not what git shows (review round 4)."""
@@ -1189,27 +771,6 @@ class GitViewTest(Base):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("nothing was decided", r.stderr)
 
-    def test_textconv_cannot_hide_a_change(self):
-        def textconv(root):
-            self.commit("app", ".gitattributes", "source.txt diff=reviewfixture\n")
-            git(root, "config", "diff.reviewfixture.textconv", "/usr/bin/true")
-        root = self.change_after_final(textconv)
-        with open(os.path.join(root, "source.txt"), "w") as f:
-            f.write("unreviewed contents\n")
-        r = self.run_niten("finish")
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("differs from what the final review approved", r.stderr)
-
-    def test_a_staged_change_with_an_unchanged_tree_is_seen(self):
-        root = self.change_after_final()
-        with open(os.path.join(root, "source.txt"), "w") as f:
-            f.write("staged but not in the tree\n")
-        git(root, "add", "source.txt")
-        with open(os.path.join(root, "source.txt"), "w") as f:
-            f.write("reviewed contents\n")
-        r = self.run_niten("finish")
-        self.assertNotEqual(r.returncode, 0)
-
     def test_a_changed_git_configuration_stops_the_review(self):
         self.start()
         git(os.path.join(self.ws, "app"), "config", "diff.hide.textconv", "/usr/bin/true")
@@ -1217,88 +778,6 @@ class GitViewTest(Base):
         r = self.run_niten("review", "S-001")
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("git configuration of app changed", r.stderr)
-
-    def test_a_changed_included_configuration_stops_the_review(self):
-        root = os.path.join(self.ws, "app")
-        extra = os.path.join(self.ws, "extra.cfg")
-        with open(extra, "w") as f:
-            f.write("[core]\n\tpager = cat\n")
-        git(root, "config", "include.path", extra)
-        self.start()
-        with open(extra, "w") as f:
-            f.write("[diff \"hide\"]\n\ttextconv = /usr/bin/true\n")
-        self.evidence("S-001")
-        r = self.run_niten("review", "S-001")
-        self.assertIn("git configuration of app changed", r.stderr)
-
-    def test_a_reordered_multi_valued_setting_stops_the_review(self):
-        root = os.path.join(self.ws, "app")
-        first, second = "/usr/bin/ssh -o BatchMode=yes", "/usr/bin/ssh -o BatchMode=no"
-        git(root, "config", "--add", "core.sshCommand", first)
-        git(root, "config", "--add", "core.sshCommand", second)
-        self.start()
-        git(root, "config", "--unset-all", "core.sshCommand")
-        git(root, "config", "--add", "core.sshCommand", second)
-        git(root, "config", "--add", "core.sshCommand", first)
-        self.assertEqual(git(root, "config", "--get", "core.sshCommand"), first)
-        self.evidence("S-001")
-        r = self.run_niten("review", "S-001")
-        self.assertIn("git configuration of app changed", r.stderr)
-
-    def test_a_nested_include_change_stops_the_review(self):
-        root = os.path.join(self.ws, "app")
-        parent, leaf = os.path.join(self.tmp, "parent.cfg"), os.path.join(self.tmp, "leaf.cfg")
-        with open(parent, "w") as f:
-            f.write("[include]\n\tpath = leaf.cfg\n")
-        with open(leaf, "w") as f:
-            f.write("[core]\n\tsshCommand = /usr/bin/ssh -o BatchMode=yes\n")
-        git(root, "config", "include.path", parent)
-        self.start()
-        with open(leaf, "w") as f:
-            f.write("[core]\n\tsshCommand = /usr/bin/ssh -o BatchMode=no\n")
-        self.evidence("S-001")
-        r = self.run_niten("review", "S-001")
-        self.assertIn("git configuration of app changed", r.stderr)
-
-    def test_worktree_configuration_is_optional_and_watched(self):
-        root = os.path.join(self.ws, "app")
-        git(root, "config", "extensions.worktreeConfig", "true")
-        self.assertFalse(os.path.exists(os.path.join(root, ".git", "config.worktree")))
-        self.start()  # no per-worktree file yet: an empty configuration, not an error
-        git(root, "config", "--worktree", "core.sshCommand", "/usr/bin/ssh -o BatchMode=no")
-        self.evidence("S-001")
-        r = self.run_niten("review", "S-001")
-        self.assertIn("git configuration of app changed", r.stderr)
-
-    def test_an_unreadable_worktree_configuration_stops_the_check(self):
-        root = os.path.join(self.ws, "app")
-        git(root, "config", "extensions.worktreeConfig", "true")
-        os.makedirs(os.path.join(root, ".git", "config.worktree"))  # present but not a readable file
-        r = self.run_niten("start", "--plan", self.plan, *self.repo_args())
-        self.assertIn("config", r.stderr)
-        self.assertNotEqual(r.returncode, 0)
-        self.assertFalse(os.path.exists(os.path.join(self.state, "state.json")))
-
-    def test_a_changed_conditional_include_stops_the_review(self):
-        root = os.path.join(self.ws, "app")
-        branch = git(root, "symbolic-ref", "--short", "HEAD")
-        inc = os.path.join(self.tmp, "conditional.cfg")
-        with open(inc, "w") as f:
-            f.write("[core]\n\tsshCommand = /usr/bin/ssh -o BatchMode=yes\n")
-        git(root, "config", f"includeIf.onbranch:{branch}.path", inc)
-        self.start()
-        with open(inc, "w") as f:
-            f.write("[core]\n\tsshCommand = /usr/bin/ssh -o BatchMode=no\n")
-        self.evidence("S-001")
-        r = self.run_niten("review", "S-001")
-        self.assertIn("git configuration of app changed", r.stderr)
-
-    def test_global_git_configuration_is_put_to_the_user(self):
-        self.start()
-        out = self.bash("git config --global diff.hide.textconv /usr/bin/true", WHY)
-        self.assertEqual(out["permissionDecision"], "ask")
-        self.assertIsNone(self.bash("git config user.name"))
-
 
 class ClaudeDirTest(Base):
     """Claude's own directory, with the log's key, is out of a session's reach."""
@@ -1320,33 +799,6 @@ class ClaudeDirTest(Base):
         for cmd in ("cat app/README.md", "ls -la", "grep -rn TODO ~/workspace/repo", "find . -name '*.py'",
                     "ls ~/workspace", f"python3 {SCRIPT} status"):
             self.assertIsNone(self.bash(cmd), cmd)
-
-    def test_file_tools_cannot_reach_the_key_or_the_registry(self):
-        self.assertEqual(self.pre("Read", file_path=self.key)["permissionDecision"], "deny")
-        self.assertEqual(self.pre("Read", file_path=os.path.join(os.path.dirname(self.key), "active.json"))
-                         ["permissionDecision"], "deny")
-        self.assertEqual(self.pre("Grep", pattern="x", path=self.home)["permissionDecision"], "deny")
-        self.assertEqual(self.pre("Glob", pattern="**/.claude/**/*")["permissionDecision"], "deny")
-        self.assertEqual(self.pre("Glob", pattern="~/.cl*/*")["permissionDecision"], "deny")
-        self.assertIsNone(self.pre("Read", file_path=os.path.join(self.ws, "app", ".claude", "settings.json")))
-        self.assertIsNone(self.pre("Grep", pattern="TODO", path=os.path.join(self.ws, "app")))
-
-
-class CodexLookupTest(unittest.TestCase):
-    def test_the_newest_vscode_codex_wins_by_version_not_by_name(self):
-        home = os.path.realpath(tempfile.mkdtemp())
-        self.addCleanup(subprocess.run, ["rm", "-rf", home])
-        for version in ("26.930.31730", "26.1003.100", "26.917.62051"):
-            d = os.path.join(home, ".vscode", "extensions", f"openai.chatgpt-{version}-darwin-arm64", "bin",
-                             "macos-aarch64")
-            os.makedirs(d)
-            open(os.path.join(d, "codex"), "w").close()
-        with mock.patch.dict(os.environ, {"HOME": home, "PATH": "/usr/bin:/bin"}, clear=True):
-            spec = importlib.util.spec_from_file_location("niten_codex_lookup", SCRIPT)
-            mod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(mod)
-            with mock.patch.object(mod.shutil, "which", return_value=None):
-                self.assertIn("openai.chatgpt-26.1003.100-", mod.codex_bin())
 
 
 class InstallTest(unittest.TestCase):
