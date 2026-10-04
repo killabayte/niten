@@ -582,8 +582,9 @@ class GateTest(Base):
             self.assertNotEqual(r.returncode, 0, hidden)  # ...start refuses
             self.assertIn("was not put to the user", r.stderr)
         self.assertFalse(os.path.exists(self.state))
-        fake = f"python3 {shlex.quote(SCRIPT)} hook-pretooluse < prompt.json"  # a hook run by hand, before any session
-        self.assertEqual(self.bash(fake, session="other")["permissionDecision"], "deny")
+        for name in ("hook-pretooluse", "ho'ok-pretooluse'"):  # a hook run by hand, before any session
+            fake = f"python3 {shlex.quote(SCRIPT)} {name} < prompt.json"
+            self.assertEqual(self.bash(fake, session="other")["permissionDecision"], "deny", fake)
 
     def test_what_changed_after_the_prompt_is_refused(self):
         app, infra = os.path.join(self.ws, "app"), os.path.join(self.ws, "infra")
