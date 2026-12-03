@@ -16,5 +16,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Check out the Shogun handoff contract
+        uses: actions/checkout@v4
+        with:
+          repository: killabayte/shogun
+          ref: cf2742bec31ca01f90bd0b26ae8b9775b5b108ad
+          path: .contract/shogun
+          persist-credentials: false
       - run: python -m unittest discover -s tests -v
+        env:
+          NITEN_TEST_SHOGUN: ${{ github.workspace }}/.contract/shogun/.claude/skills/shogun/shogun.py
       - run: sh -n install.sh
+      - run: node --check site/guide.js
