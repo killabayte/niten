@@ -1,16 +1,14 @@
 # Niten
 
-**Execute a Shogun plan in Claude Code, one independently reviewed stage at a time.**
+Niten runs a reviewed [Shogun](https://github.com/killabayte/shogun) plan in Claude Code. Claude Opus implements each stage. Codex Astra reviews each stage and the full change.
 
-[![Two swallows above indigo mountains in front of a coral sun](site/assets/niten.webp)](https://killabayte.github.io/niten/)
+[![Two swallows fly over the mountains](site/assets/niten.webp)](https://killabayte.github.io/niten/)
 
-[Interactive field guide](https://killabayte.github.io/niten/) · [Shogun planner](https://github.com/killabayte/shogun) · [Skill instructions](skills/niten/SKILL.md) · [MIT license](LICENSE)
-
-Shogun is the architect. Niten takes its reviewed plan into your working repository. Claude Opus implements the first stage, Codex Astra inspects the actual changes, and the pair work through any revisions before starting the next stage. A separate final review covers the whole delivery, including what happens between stages.
+[Interactive guide](https://killabayte.github.io/niten/) · [Skill instructions](skills/niten/SKILL.md) · [MIT license](LICENSE)
 
 ## Run it
 
-You need Python 3.9+, Git, Claude Code, Codex CLI, and access to your chosen models. Install [the Shogun skill](https://github.com/killabayte/shogun#readme) for planning and sign in to both CLIs.
+You need Python 3.9 or later, Git and the [Shogun skill](https://github.com/killabayte/shogun#quick-start). Sign in to Claude Code and the Codex CLI with access to your chosen models.
 
 ```sh
 git clone https://github.com/killabayte/niten.git
@@ -18,15 +16,13 @@ cd niten
 ./install.sh
 ```
 
-While [the redesign pull request](https://github.com/killabayte/niten/pull/11) is open, clone with `--branch redesign/shogun-execution` to install this version.
-
-From your implementation repository, start Claude Code with the default executor.
+In the repository you want to change, start Claude Code.
 
 ```sh
 claude --model claude-opus-5-5 --effort xhigh
 ```
 
-After Shogun has reviewed your plan, say **“Implement this Shogun plan with Astra.”** You can also give the original run explicitly.
+In the same conversation, ask Claude to **“Implement this Shogun plan with Astra.”** Otherwise, give Niten the run directory or its plan file.
 
 ```text
 /niten .shogun/plans/<run>/plan.md
@@ -34,32 +30,47 @@ After Shogun has reviewed your plan, say **“Implement this Shogun plan with As
 
 ## From handoff to delivery
 
-![A bridge in three views. Shogun hands off the blueprint, Opus builds each joint while Astra checks the fit, and Astra inspects the finished span.](docs/assets/handoff-to-delivery.webp)
+![Shogun supplies the bridge plan. Opus builds each joint. Astra checks each joint and the finished bridge.](docs/assets/handoff-to-delivery.webp)
 
-Opus starts the next stage when Astra approves the current one. At the final review, Astra checks how the stages work together. If a fix is needed, Opus makes the change and Astra reviews the full result again.
+1. Niten checks that Shogun reports `reviewed`. A private Git snapshot records your existing edits and staged changes.
+2. Opus implements one stage. Astra checks the changes since the last approval and the test results against the stage requirements.
+3. If Astra requests a fix, Opus revises the stage. The next stage starts after Astra approves the current one.
+4. Astra checks the full change against the plan, using the first snapshot. If Opus makes a fix, Astra repeats the final review.
 
-- **The plan sets the stages.** Niten accepts the original Shogun run or its `plan.md`. It checks Shogun's current `reviewed` status at handoff. Opus reads the plan's own structure and acceptance criteria. Ordinary Markdown works without a special heading format.
-- **Each review has a concrete change to inspect.** A private Git snapshot records the starting point, including existing edits. Astra gets a patch from the previous approved stage and the executor's verification results. The final patch starts at the original baseline. The helper leaves the user's Git index and commit history intact.
-- **Research follows the task.** Both roles use their configured tools and available primary sources. If a necessary dataset, environment or decision is missing, the pair identify what they need and resume the same stage when it is available.
-- **A finding has a destination.** An unmet plan requirement or an in-scope major or critical issue returns to Opus. A genuinely independent critical or major discovery can become a Jira ticket or a local backlog item with your consent. Outside-plan medium and low items generate no backlog proposals.
+Name all target repositories at the start. Include any submodule you plan to change. For work outside Git, supply command results or other evidence.
 
-## Continue an execution
+## Review findings
 
-Tell Claude **“Resume this Niten run.”** Stage approvals, patches and reviewer responses live under the Shogun run's `niten/` directory and are ignored by Git. Source files in implementation repositories can change as the plan is executed. Changes to the plan, registered external sources or evidence copied into the run require a fresh Shogun review. A new approved revision gets a separate execution record. Changes to implementation files during a review invalidate the verdict.
+| What Astra finds | What happens next |
+| --- | --- |
+| An unmet requirement or a critical or major problem in the plan's scope | Opus fixes the problem. Astra checks the fix. |
+| A missing source, permission or decision | Both models can search their sources. If they need your help, they ask for the missing item. |
+| A critical or major problem outside the plan | Niten offers a Jira ticket or a local backlog entry. You decide whether to create it. |
+| A medium or low problem outside the plan | Niten skips the backlog proposal. |
 
-For work across several repositories, identify them at the handoff so each is included in the stage and final comparisons. Use the same approach for work inside a Git submodule. Supply command results or other verifiable evidence for operations outside Git.
+## Resume a run
 
-| Role or setting | Default | How to select it |
+Ask Claude to **“Resume this Niten run.”** Niten keeps approvals, patches and reviews in the run's `niten/` directory. Git ignores these records.
+
+Niten keeps your Git index and commit history intact.
+
+If implementation files change during a review, Astra must review the changes again. Return to Shogun if the plan, a registered external source or evidence in the run changes. Niten keeps a separate record for each approved plan revision.
+
+## Settings
+
+| Setting | Default | How to change it |
 | --- | --- | --- |
-| Implementer | Claude Opus 5.5 · xhigh | Start Claude Code with your chosen `--model` and `--effort`. |
-| Reviewer | Codex Astra 6.2 · xhigh | Name your choice when starting Niten, or set `NITEN_REVIEW_MODEL` and `NITEN_REVIEW_EFFORT`. |
-| Shogun installation | Claude's configured skills directory | Set `NITEN_SHOGUN` to an installed `shogun.py` for a project-local installation. |
-| Codex executable | `codex` on PATH | Set `NITEN_CODEX` to another executable path. |
+| Implementer | Claude Opus 5.5, `xhigh` | Start Claude Code with `--model` and `--effort`. |
+| Reviewer | Codex Astra 6.2, `xhigh` | Name the model in your request or set `NITEN_REVIEW_MODEL` and `NITEN_REVIEW_EFFORT`. |
+| Shogun helper | Claude Code's skills directory | Set `NITEN_SHOGUN` to the path of `shogun.py`. |
+| Codex CLI | `codex` on `PATH` | Set `NITEN_CODEX` to the executable path. |
 
-The installer links the skill into `~/.claude/skills` or `CLAUDE_CONFIG_DIR/skills`. Upgrading removes the previous version's global Niten hooks and backs up affected settings. Prior execution logs stay where they were. Finish active legacy sessions before upgrading. Run `./install.sh uninstall` to remove the link.
+The installer links the skill into `~/.claude/skills` or `$CLAUDE_CONFIG_DIR/skills`.
+
+Before an upgrade, finish old Niten runs. The installer saves a backup before it removes old Niten hooks. It keeps existing logs. To remove the skill link, run `./install.sh uninstall`.
 
 ## Development
 
-Run `python3 -m unittest discover -s tests -v`. Set `NITEN_TEST_SHOGUN` to the real Shogun helper to include the cross-project handoff test. The tests use temporary repositories and scripted model replies.
+To run the tests, use `python3 -m unittest discover -s tests -v`. The tests use temporary repositories and simulated model responses. For the Shogun integration test, set `NITEN_TEST_SHOGUN` to the installed `shogun.py`.
 
-The field guide is buildless HTML, CSS and JavaScript in [site/](site/). Preview with `python3 -m http.server --directory site`. Maintainers publish the reviewed site with `git subtree push --prefix=site origin gh-pages`.
+The [guide](site/) uses static files. To preview it, run `python3 -m http.server --directory site`. To publish the reviewed guide, run `git subtree push --prefix=site origin gh-pages`.
