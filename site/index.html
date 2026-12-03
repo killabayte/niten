@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Niten — The execution field guide</title>
-  <meta name="description" content="Follow a reviewed Shogun plan through implementation in Claude Code and independent stage and final reviews from Codex Astra.">
+  <title>Niten — Implement a Shogun plan</title>
+  <meta name="description" content="See how Opus implements a Shogun plan and Astra reviews the changes.">
   <meta name="theme-color" content="#111e32">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='13' fill='%2316243b'/%3E%3Cpath d='M13 46V18l36 28V18' fill='none' stroke='%23f2b29d' stroke-width='5'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css"><script src="guide.js" defer></script>
@@ -17,39 +17,39 @@
 <main id="main">
   <section class="hero wrap" aria-labelledby="headline"><div class="hero-copy">
     <p class="eyebrow">Claude Code skill</p>
-    <h1 id="headline">A plan becomes<br><em>working code.</em></h1>
-    <p class="intro">Niten picks up where Shogun finishes. Opus builds each stage. Astra reviews the changes. Together they check the whole delivery.</p>
-    <div class="actions"><a class="button" href="#walkthrough">Explore the walkthrough</a><a class="text-link" href="#install">Install Niten</a></div>
+    <h1 id="headline">Implement a<br><em>Shogun plan.</em></h1>
+    <p class="intro">Opus implements one stage at a time in Claude Code. Astra reviews each stage. After the last stage, Astra checks the full change.</p>
+    <div class="actions"><a class="button" href="#walkthrough">View the example</a><a class="text-link" href="#install">Install Niten</a></div>
   </div><figure class="print"><img src="assets/niten.webp" alt="Two swallows fly together above indigo mountains in front of a coral sun." fetchpriority="high" width="1536" height="1024"></figure></section>
   <section class="walk" id="walkthrough"><div class="wrap">
-    <div class="section-head"><div><p class="eyebrow">Interactive walkthrough</p><h2>Inside a reviewed run</h2></div><p>Follow a sample change that adds a CSV export. Select a moment to inspect the handoff, the evidence and the decision.</p></div>
+    <div class="section-head"><div><p class="eyebrow">Interactive walkthrough</p><h2>Add a CSV export</h2></div><p>Select a step to see the code change, the test and the review.</p></div>
     <div class="desk">
-      <div class="moments" aria-label="Walkthrough moments">
-        <button type="button" data-scene="0" aria-pressed="true" aria-controls="scene">Take the plan</button>
+      <div class="moments" aria-label="Example steps">
+        <button type="button" data-scene="0" aria-pressed="true" aria-controls="scene">Start with the plan</button>
         <button type="button" data-scene="1" aria-pressed="false" aria-controls="scene">Implement a stage</button>
-        <button type="button" data-scene="2" aria-pressed="false" aria-controls="scene">Resolve a finding</button>
+        <button type="button" data-scene="2" aria-pressed="false" aria-controls="scene">Fix a CSV field</button>
         <button type="button" data-scene="3" aria-pressed="false" aria-controls="scene">Review the next stage</button>
-        <button type="button" data-scene="4" aria-pressed="false" aria-controls="scene">Verify the delivery</button>
+        <button type="button" data-scene="4" aria-pressed="false" aria-controls="scene">Test the full export</button>
       </div>
       <article id="scene" aria-live="polite" aria-atomic="true">
         <div class="scene-meta"><span id="role">Shogun · Handoff</span><span id="state">Reviewed plan</span></div>
         <h3 id="title">Export the monthly report</h3>
-        <p id="description">Shogun has reviewed two stages. The first adds a CSV writer. The second connects it to the report command.</p>
+        <p id="description">The reviewed plan has two stages. First, add a CSV writer. Then connect it to the report command.</p>
         <pre><code id="sample">/niten .shogun/plans/monthly-report/plan.md</code></pre>
-        <p id="outcome">Niten captures the existing working files so earlier edits stay separate from this delivery.</p>
+        <p id="outcome">Niten records the current files. Astra can then see which changes belong to this run.</p>
       </article>
     </div>
-    <noscript><p>Opus implements the CSV writer. Astra requests a fix for quoted cells. After that stage passes, Opus connects the command and Astra reviews the second stage. The final review runs the full export and compares it with the original plan.</p></noscript>
+    <noscript><p>Opus writes the CSV writer. Astra finds a problem with commas inside fields. Opus fixes it. After Astra approves the fix, Opus connects the command. Astra reviews that stage and checks the full export.</p></noscript>
   </div></section>
-  <section class="wrap decisions" aria-labelledby="finding-title"><div><p class="eyebrow">Review decisions</p><h2 id="finding-title">Where findings go</h2></div>
-    <dl><div><dt>Required by the plan</dt><dd>Opus fixes unmet criteria and in-scope critical or major issues. Astra rechecks the affected stage or the final delivery.</dd></div>
-    <div><dt>Discovered along the way</dt><dd>Independent critical or major findings can go to Jira or a local backlog with your approval. Medium and low discoveries stay out of backlog proposals.</dd></div>
-    <div><dt>Missing evidence</dt><dd>The pair ask for the specific access, source or decision needed to continue the review.</dd></div></dl>
+  <section class="wrap decisions" aria-labelledby="finding-title"><div><p class="eyebrow">Review decisions</p><h2 id="finding-title">How to handle findings</h2></div>
+    <dl><div><dt>Required by the plan</dt><dd>If a change fails a requirement, Opus fixes it. Opus also fixes critical and major problems within the plan. Astra checks each fix.</dd></div>
+    <div><dt>Outside the plan</dt><dd>For a critical or major finding, Niten offers a Jira ticket or a local backlog entry. You decide whether to create it. Niten skips medium and low findings outside the plan.</dd></div>
+    <div><dt>Missing evidence</dt><dd>If the models cannot find a required fact, they ask for the source, access or decision they need.</dd></div></dl>
   </section>
-  <section id="install" class="install"><div class="wrap install-inner"><div><p class="eyebrow">Get started</p><h2>Bring your Shogun plan.</h2><p>Install <a href="https://github.com/killabayte/shogun">Shogun</a> and sign in to Claude Code and Codex CLI. Niten uses Python 3.9+ and Git.</p><p>While <a href="https://github.com/killabayte/niten/pull/11">the redesign pull request</a> is open, add <code>--branch redesign/shogun-execution</code> to the clone command to try this version.</p></div>
+  <section id="install" class="install"><div class="wrap install-inner"><div><p class="eyebrow">Get started</p><h2>Install Niten</h2><p>Install <a href="https://github.com/killabayte/shogun">Shogun</a>. Sign in to Claude Code and the Codex CLI. Niten requires Git and Python 3.9 or later.</p></div>
     <div><div class="command"><pre><code id="commands">git clone https://github.com/killabayte/niten.git
 cd niten
-./install.sh</code></pre><button type="button" id="copy" aria-live="polite">Copy</button></div><p>In your implementation repository, launch <code>claude --model claude-opus-5-5 --effort xhigh</code>, then ask it to implement the reviewed plan with Astra.</p></div>
+./install.sh</code></pre><button type="button" id="copy" aria-live="polite">Copy</button></div><p>In the repository you want to change, run <code>claude --model claude-opus-5-5 --effort xhigh</code>. Ask Claude to implement the reviewed plan with Astra.</p></div>
   </div></section>
 </main>
 <footer class="wrap"><a class="brand" href="#main">Niten</a><div class="links"><a href="https://killabayte.github.io/shogun/">Shogun field guide</a><a href="https://github.com/killabayte/niten">Source on GitHub</a></div></footer>
