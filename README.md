@@ -18,6 +18,8 @@ cd niten
 ./install.sh
 ```
 
+While [the redesign pull request](https://github.com/killabayte/niten/pull/11) is open, clone with `--branch redesign/shogun-execution` to install this version.
+
 From your implementation repository, start Claude Code with the default executor.
 
 ```sh
