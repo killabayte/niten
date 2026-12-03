@@ -1,110 +1,64 @@
 #!/bin/sh
-# Install or remove the Niten skill for Claude Code.
-#
-#   ./install.sh            link skills/niten into ~/.claude/skills/niten and register the hooks
-#   ./install.sh uninstall  remove the link and the hooks
-#
-# The skill is linked, not copied, so pulling this repository updates it. The hooks
-# (Stop, PreToolUse, PostToolUse, PostToolUseFailure, UserPromptSubmit) go into
-# ~/.claude/settings.json; a backup is written before any change. They do nothing unless a Niten session is active
-# in the Claude Code session that triggers them.
-# CLAUDE_CONFIG_DIR is honoured in place of ~/.claude.
+# Install the Claude Code skill and migrate hooks from the previous release.
 set -eu
+exec python3 - "$(dirname "$0")" "${1:-install}" <<'PY'
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import sys
+import tempfile
 
-repo=$(cd "$(dirname "$0")" && pwd -P)
-config=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
-link=$config/skills/niten
-script=$link/scripts/niten.py
-action=${1:-install}
+root, action = sys.argv[1:]
+if action not in {"install", "uninstall"}:
+    sys.exit("usage: ./install.sh [install|uninstall]")
+source = Path(root).resolve() / "skills/niten"
+config = Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude")).expanduser()
+link = config / "skills/niten"
+if link.is_symlink() and link.resolve() != source or link.exists() and not link.is_symlink():
+    sys.exit(f"Another skill already exists at {link}. Choose which installation to keep.")
 
-command -v python3 >/dev/null || { echo "install: python3 is required" >&2; exit 1; }
-command -v git >/dev/null || { echo "install: git is required" >&2; exit 1; }
-
-hooks() { # hooks add|remove
-	python3 - "$config/settings.json" "$script" "$1" <<'EOF'
-import json, os, shutil, sys, time
-path, script, mode = sys.argv[1:4]
-data = {}
-if os.path.exists(path):
-    with open(path) as f:
-        data = json.load(f)
-before = json.dumps(data, sort_keys=True)
-hooks = data.setdefault("hooks", {})
-mark = "/skills/niten/scripts/niten.py"
-
-def strip(event):
-    groups = []
-    for g in hooks.get(event, []):
-        g = dict(g)
-        g["hooks"] = [h for h in g.get("hooks", []) if mark not in h.get("command", "")]
-        if g["hooks"]:
-            groups.append(g)
-    if groups:
-        hooks[event] = groups
-    else:
-        hooks.pop(event, None)
-
-events = {  # event: (matcher, niten.py command)
-    "Stop": (None, "hook-stop"),
-    "PreToolUse": ("*", "hook-pretooluse"),
-    "PostToolUse": ("Bash|AskUserQuestion", "hook-posttooluse"),
-    "PostToolUseFailure": ("Bash|AskUserQuestion", "hook-posttooluse"),
-    "UserPromptSubmit": (None, "hook-userprompt"),
-}
-for event in events:
-    strip(event)
-if mode == "add":
-    for event, (matcher, sub) in events.items():
-        # A hook never blocks Claude Code by failing: if the skill is gone (the
-        # repository checked out elsewhere, uninstalled) or python cannot run it, the
-        # hook exits 0 and decides nothing. Decisions are JSON on stdout only.
-        command = '[ -f "%s" ] && python3 "%s" %s || true' % (script, script, sub)
-        group = {"hooks": [{"type": "command", "command": command, "timeout": 10}]}
-        if matcher:
-            group = {"matcher": matcher, **group}
-        hooks.setdefault(event, []).append(group)
-if not hooks:
-    data.pop("hooks", None)
-if json.dumps(data, sort_keys=True) == before:
-    print("hooks: already up to date in " + path)
-    sys.exit(0)
-if os.path.exists(path):
-    backup = path + ".bak-niten-" + time.strftime("%Y%m%d%H%M%S")
-    shutil.copy2(path, backup)
-    print("hooks: backup " + backup)
-os.makedirs(os.path.dirname(path), exist_ok=True)
-tmp = path + ".tmp"
-with open(tmp, "w") as f:
-    json.dump(data, f, indent=2)
-    f.write("\n")
-os.replace(tmp, path)
-print("hooks: " + ("registered in " if mode == "add" else "removed from ") + path)
-EOF
-}
-
-case $action in
-install)
-	mkdir -p "$config/skills"
-	if [ -L "$link" ]; then
-		rm "$link"
-	elif [ -e "$link" ]; then
-		echo "install: $link exists and is not a link; move it away first" >&2
-		exit 1
-	fi
-	ln -s "$repo/skills/niten" "$link"
-	echo "skill: $link -> $repo/skills/niten"
-	hooks add
-	echo "Start a new Claude Code session to pick up the skill and the hooks."
-	;;
-uninstall)
-	if [ -L "$link" ]; then
-		rm "$link"
-		echo "skill: removed $link"
-	fi
-	hooks remove
-	;;
-*)
-	echo "usage: $0 [install|uninstall]" >&2
-	exit 2
-	;;
-esac
+# Match only commands emitted by the old installer. Preserve other hooks and settings.
+settings = config / "settings.json"
+events = {"Stop": "stop", "PreToolUse": "pretooluse", "PostToolUse": "posttooluse",
+          "PostToolUseFailure": "posttooluse", "UserPromptSubmit": "userprompt"}
+if settings.exists():
+    data = json.loads(settings.read_text())
+    changed = False
+    hooks = data.get("hooks", {})
+    for event, command in events.items():
+        pattern = re.compile(r'\[ -f "([^"]*/skills/niten/scripts/niten\.py)" \] && python3 "\1" hook-' +
+                             command + r' \|\| true')
+        groups = []
+        for g in hooks.get(event, []):
+            keep = [h for h in g.get("hooks", []) if not pattern.fullmatch(h.get("command", ""))]
+            if len(keep) == len(g.get("hooks", [])):
+                groups.append(g)
+            else:
+                changed = True
+                if keep:
+                    groups.append({**g, "hooks": keep})
+        if groups:
+            hooks[event] = groups
+        elif event in hooks and hooks[event]:
+            del hooks[event]
+    if changed:
+        if not hooks:
+            data.pop("hooks")
+        with tempfile.NamedTemporaryFile(dir=config, prefix="settings.json.bak-niten-", delete=False) as backup:
+            shutil.copy2(settings, backup.name)
+        with tempfile.NamedTemporaryFile(dir=config, mode="w", delete=False) as tmp:
+            json.dump(data, tmp, indent=2)
+            tmp.write("\n")
+        os.replace(tmp.name, settings)
+        print(f"Removed the previous Niten hooks. Original settings: {backup.name}")
+if action == "install":
+    link.parent.mkdir(parents=True, exist_ok=True)
+    if not link.is_symlink():
+        link.symlink_to(source, target_is_directory=True)
+    print(f"Niten available at {link}")
+elif link.is_symlink():
+    link.unlink()
+    print(f"Removed {link}")
+PY

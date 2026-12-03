@@ -1,118 +1,26 @@
 {
   "type": "object",
   "additionalProperties": false,
-  "required": [
-    "verdict",
-    "summary",
-    "criteria",
-    "previous_findings",
-    "findings",
-    "declined"
-  ],
+  "required": ["decision", "feedback", "findings", "resolved"],
   "properties": {
-    "verdict": {
-      "type": "string",
-      "enum": [
-        "approve",
-        "request_changes"
-      ]
-    },
-    "summary": {
-      "type": "string"
-    },
-    "criteria": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "id",
-          "status",
-          "evidence"
-        ],
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "met",
-              "not_met",
-              "cannot_verify"
-            ]
-          },
-          "evidence": {
-            "type": "string"
-          }
-        }
-      }
-    },
-    "previous_findings": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "id",
-          "status",
-          "note"
-        ],
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "addressed",
-              "not_addressed",
-              "withdrawn"
-            ]
-          },
-          "note": {
-            "type": "string"
-          }
-        }
-      }
-    },
+    "decision": {"type": "string", "enum": ["approve", "revise", "needs_input"]},
+    "feedback": {"type": "string"},
     "findings": {
       "type": "array",
       "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "severity",
-          "location",
-          "problem",
-          "fix"
-        ],
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "scope", "severity", "detail"],
         "properties": {
-          "severity": {
-            "type": "string",
-            "enum": [
-              "blocker",
-              "major",
-              "minor"
-            ]
-          },
-          "location": {
-            "type": "string"
-          },
-          "problem": {
-            "type": "string"
-          },
-          "fix": {
-            "type": "string"
-          }
+          "id": {"type": "string"},
+          "scope": {"type": "string", "enum": ["in_plan", "outside_plan"]},
+          "severity": {"type": "string", "enum": ["critical", "major", "medium", "low"]},
+          "detail": {"type": "string"}
         }
       }
     },
-    "declined": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      }
-    }
+    "resolved": {"type": "array", "items": {
+      "type": "object", "additionalProperties": false, "required": ["id", "reason"],
+      "properties": {"id": {"type": "string"}, "reason": {"type": "string"}}
+    }}
   }
 }
