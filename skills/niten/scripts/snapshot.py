@@ -1,0 +1,65 @@
+"""Private Git trees for reviewing an exact step without touching the user's index."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+
+def git(root, *args, env=None, data=None):
+    cmd = ["git", "-C", str(root), *map(str, args)]
+    result = subprocess.run(cmd, input=data, capture_output=True, env=env)
+    if result.returncode:
+        raise ValueError(f"{root}: git {args[0]} failed: {os.fsdecode(result.stderr).strip()}")
+    return result.stdout
+
+
+def repo_root(path):
+    return os.fsdecode(git(path, "rev-parse", "--show-toplevel")).rstrip("\n")
+
+
+def object_env(root, store):
+    objects = Path(os.fsdecode(git(root, "rev-parse", "--git-path", "objects")).rstrip("\n"))
+    store.mkdir(exist_ok=True, parents=True)
+    return {**os.environ, "GIT_OBJECT_DIRECTORY": str(store),
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES": json.dumps(str((root / objects).resolve()), ensure_ascii=False)}
+
+
+def snapshot(run, repos, directory):
+    result = {}
+    for number, repo in enumerate(repos):
+        root = Path(repo)
+        env = object_env(root, directory / f"objects-{number}")
+        paths = ["."]
+        excluded = None
+        if run.is_relative_to(root):
+            excluded = os.fsencode(run.relative_to(root)) + b"/"
+            paths.append(":(top,exclude,literal)" + str(run.relative_to(root)))
+        # Reconstruct the staged tree in a temporary index, then overlay the worktree.
+        # New files and prior user edits are part of both comparisons as applicable.
+        with tempfile.TemporaryDirectory(dir=directory) as tmp:
+            env["GIT_INDEX_FILE"] = str(Path(tmp) / "index")
+            entries = git(root, "ls-files", "--stage", "-z")
+            if excluded:
+                entries = b"".join(row + b"\0" for row in entries.split(b"\0")
+                                   if row and not row.split(b"\t", 1)[1].startswith(excluded))
+            git(root, "update-index", "-z", "--index-info", env=env, data=entries)
+            index = git(root, "write-tree", env=env).decode().strip()
+            git(root, "add", "-A", "--", *paths, env=env)
+            work = git(root, "write-tree", env=env).decode().strip()
+        head = git(root, "rev-parse", "--revs-only", "HEAD").decode().strip() or "(unborn)"
+        result[repo] = {"head": head, "index": index, "work": work}
+    return result
+
+
+def write_patch(before, after, directory, path):
+    with path.open("wb") as stream:
+        for i, (repo, old) in enumerate(before.items()):
+            root = Path(repo)
+            env = object_env(root, directory / f"objects-{i}")
+            new = after[repo]
+            stream.write(f"\nRepository {repo}\nHEAD {old['head']} .. {new['head']}\n".encode())
+            for key, title in [("work", "Working files"), ("index", "Staged files")]:
+                stream.write(f"\n{title}\n".encode())
+                stream.write(git(root, "diff", "--no-ext-diff", "--no-textconv", "--binary",
+                                 old[key], new[key], env=env) or b"(unchanged)\n")
