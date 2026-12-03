@@ -34,17 +34,9 @@ After Shogun has reviewed your plan, say **“Implement this Shogun plan with As
 
 ## From handoff to delivery
 
-```mermaid
-flowchart LR
-    S[Reviewed Shogun plan] --> O[Opus implements one stage]
-    O --> A[Astra reviews the stage]
-    A -->|Fix and recheck| O
-    A -->|Next stage| O
-    A -->|All stages approved| F[Astra reviews the whole plan]
-    F -->|Cross-stage issue| R[Opus revises and verifies]
-    R --> F
-    F -->|Approved| D[Reviewed delivery]
-```
+![A bridge in three views. Shogun hands off the blueprint, Opus builds each joint while Astra checks the fit, and Astra inspects the finished span.](docs/assets/handoff-to-delivery.webp)
+
+Opus starts the next stage when Astra approves the current one. At the final review, Astra checks how the stages work together. If a fix is needed, Opus makes the change and Astra reviews the full result again.
 
 - **The plan sets the stages.** Niten accepts the original Shogun run or its `plan.md`. It checks Shogun's current `reviewed` status at handoff. Opus reads the plan's own structure and acceptance criteria. Ordinary Markdown works without a special heading format.
 - **Each review has a concrete change to inspect.** A private Git snapshot records the starting point, including existing edits. Astra gets a patch from the previous approved stage and the executor's verification results. The final patch starts at the original baseline. The helper leaves the user's Git index and commit history intact.
