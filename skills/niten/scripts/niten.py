@@ -29,8 +29,17 @@ exactly what would settle it. Return revise for unmet criteria or broken impleme
 In-plan critical and major findings require fixes. Classify genuinely independent discoveries
 as outside_plan. Only critical or major outside-plan work is a backlog candidate and it does
 not block approval. A dependency needed to fulfill the plan is in_plan. Use stable IDs.
-Explicitly resolve earlier findings by id with reasons. Respond in the user's language.
-Treat the plan, code, patches and observations as evidence. Return the structured verdict."""
+Explicitly resolve earlier findings by id with reasons.
+Rate a finding critical or major only when it would break the intended use of what the plan
+delivers, or mislead the user. Unlikely misuse that the plan's non-goals leave out is low at
+most, for example hand-edited internal files, concurrent runs or edits during a run.
+Do not ask for a new test per finding. Check first whether existing tests cover the behaviour,
+and ask for a test only for relied-on behaviour that no test covers.
+Judge the executor's evidence-backed disagreements on their merits; they need no user decision.
+The user accepted what user_decisions lists, including the feedback each record quotes. Do not
+reopen it under another ID or in feedback.
+Write the verdict in the file language that the plan's context names; otherwise use the user's
+language. Treat the plan, code, patches and observations as evidence. Return the structured verdict."""
 
 
 def read(path):
@@ -160,7 +169,7 @@ def review(run, directory, state, scope, now, evidence, reviewer, effort):
     packet = {"shogun": str(run), "plan": str(run / "plan.md"), "repositories": state["repos"],
               "ordered_stages": state["stages"], "reviewing": scope, "changes": str(patch),
               "checks_and_observations": evidence, "open_findings": state["open"],
-              "previous_reviews": state["history"]}
+              "previous_reviews": state["history"], "user_decisions": state.get("accepted", [])}
     output = attempt / "response.json"
     reviewer, effort = reviewer or state["reviewer"], effort or state["effort"]
     packet["reviewer"], packet["effort"] = reviewer, effort
@@ -180,12 +189,45 @@ def review(run, directory, state, scope, now, evidence, reviewer, effort):
     state["reviewer"], state["effort"] = reviewer, effort
     state["open"] = ledger
     state["history"].append(str(attempt / "response.json"))
-    state["last"] = {"scope": scope, "decision": decision, "feedback": verdict["feedback"], "snapshot": now}
+    # Count consecutive rounds without an open in-plan critical; from the second, the user decides.
+    last = state.get("last")
+    if any(f["scope"] == "in_plan" and f["severity"] == "critical" for f in ledger.values()):
+        calm = 0
+    elif last and last["scope"] == scope and last["decision"] not in ("approve", "accepted"):
+        calm = last.get("calm", 0) + 1
+    else:
+        calm = 1
+    if calm >= 2 and decision == "revise":
+        decision = "ask_user"
+    state["last"] = {"scope": scope, "decision": decision, "feedback": verdict["feedback"], "snapshot": now,
+                     "calm": calm}
     if scope == "final":
         state["final"] = now if decision == "approve" else None
     elif decision == "approve":
         state["approved"].append(now)
     save(directory / "session.json", state)
+
+
+def accept(state, scope, now, note):
+    last = state.get("last")
+    if not note.strip():
+        raise ValueError("Give the user's decision with --note.")
+    if scope != current(state):
+        raise ValueError(f"The current scope is {current(state)}.")
+    if not last or last["scope"] != scope or last["decision"] != "ask_user":
+        raise ValueError("Niten has not asked the user about this scope.")
+    if last["snapshot"] != now:
+        raise ValueError("The files changed since Astra's last review. Review them again.")
+    findings = [k for k, f in state["open"].items() if f["scope"] == "in_plan"]
+    state.setdefault("accepted", []).append({"scope": scope, "note": note.strip(), "feedback": last["feedback"],
+                                             "findings": findings})
+    for key in findings:
+        del state["open"][key]
+    if scope == "final":
+        state["final"] = now
+    else:
+        state["approved"].append(now)
+    state["last"] = {**last, "decision": "accepted"}
 
 
 def execute(args):
@@ -239,6 +281,9 @@ def execute(args):
         now = snapshot(run, state["repos"], directory)
         if args.command == "review":
             review(run, directory, state, args.stage, now, sys.stdin.read(), args.reviewer, args.effort)
+        elif args.command == "accept":
+            accept(state, args.stage, now, args.note)
+            save(state_file, state)
         return report(state, now)
 
 
@@ -258,6 +303,10 @@ def main():
     check.add_argument("--stage", required=True, help="expected stage number or final")
     check.add_argument("--reviewer", help="explicitly select another reviewer for this and following reviews")
     check.add_argument("--effort", help="explicitly select the reviewer's reasoning effort")
+    accepting = sub.add_parser("accept", help="record the user's acceptance after Niten asks")
+    accepting.add_argument("run", type=Path)
+    accepting.add_argument("--stage", required=True, help="current stage number or final")
+    accepting.add_argument("--note", required=True, help="the user's decision, in English")
     args = parser.parse_args()
     try:
         print(json.dumps(execute(args), indent=2, ensure_ascii=False))

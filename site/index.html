@@ -42,7 +42,7 @@
     <noscript><p>Opus writes the CSV writer. Astra finds a problem with commas inside fields. Opus fixes it. After Astra approves the fix, Opus connects the command. Astra reviews that stage and checks the full export.</p></noscript>
   </div></section>
   <section class="wrap decisions" aria-labelledby="finding-title"><div><p class="eyebrow">Review decisions</p><h2 id="finding-title">How to handle findings</h2></div>
-    <dl><div><dt>Required by the plan</dt><dd>If a change fails a requirement, Opus fixes it. Opus also fixes critical and major problems within the plan. Astra checks each fix.</dd></div>
+    <dl><div><dt>Required by the plan</dt><dd>If a change fails a requirement, Opus fixes it. Opus also fixes critical and major problems within the plan. Astra checks each fix. If Astra still asks for changes after two consecutive rounds without a critical problem, Niten asks whether to accept the stage or keep fixing.</dd></div>
     <div><dt>Outside the plan</dt><dd>For a critical or major finding, Niten offers a Jira ticket or a local backlog entry. You decide whether to create it. Niten skips medium and low findings outside the plan.</dd></div>
     <div><dt>Missing evidence</dt><dd>If the models cannot find a required fact, they ask for the source, access or decision they need.</dd></div></dl>
   </section>
