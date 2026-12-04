@@ -34,8 +34,8 @@ In the same conversation, ask Claude to **“Implement this Shogun plan with Ast
 
 1. Niten checks that Shogun reports `reviewed`. A private Git snapshot records your existing edits and staged changes.
 2. Opus implements one stage. Astra checks the changes since the last approval and the test results against the stage requirements.
-3. If Astra requests a fix, Opus revises the stage. The next stage starts after Astra approves the current one.
-4. Astra checks the full change against the plan, using the first snapshot. If Opus makes a fix, Astra repeats the final review.
+3. If Astra requests a fix, Opus revises the stage. The next stage starts after Astra approves the current one, or after you accept it when Niten asks.
+4. Astra checks the full change against the plan, using the first snapshot. If Opus makes a fix, Astra repeats the final review. The work is complete when Astra approves it, or when you accept it when Niten asks.
 
 Name all target repositories at the start. Include any submodule you plan to change. For work outside Git, supply command results or other evidence.
 
@@ -47,6 +47,7 @@ Name all target repositories at the start. Include any submodule you plan to cha
 | A missing source, permission or decision | Both models can search their sources. If they need your help, they ask for the missing item. |
 | A critical or major problem outside the plan | Niten offers a Jira ticket or a local backlog entry. You decide whether to create it. |
 | A medium or low problem outside the plan | Niten skips the backlog proposal. |
+| Two review rounds without a critical problem, and Astra still asks for changes | Niten asks you whether to accept the stage or keep fixing. |
 
 ## Resume a run
 
