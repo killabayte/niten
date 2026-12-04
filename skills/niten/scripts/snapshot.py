@@ -25,27 +25,33 @@ def object_env(root, store):
             "GIT_ALTERNATE_OBJECT_DIRECTORIES": json.dumps(str((root / objects).resolve()), ensure_ascii=False)}
 
 
+def without(entries, prefix):
+    """Drop `ls-files --stage -z` rows under the run folder."""
+    if not prefix:
+        return entries
+    return b"".join(row + b"\0" for row in entries.split(b"\0")
+                    if row and not row.split(b"\t", 1)[1].startswith(prefix))
+
+
 def snapshot(run, repos, directory):
     result = {}
     for number, repo in enumerate(repos):
         root = Path(repo)
         env = object_env(root, directory / f"objects-{number}")
-        paths = ["."]
-        excluded = None
-        if run.is_relative_to(root):
-            excluded = os.fsencode(run.relative_to(root)) + b"/"
-            paths.append(":(top,exclude,literal)" + str(run.relative_to(root)))
+        excluded = os.fsencode(run.relative_to(root)) + b"/" if run.is_relative_to(root) else None
         # Reconstruct the staged tree in a temporary index, then overlay the worktree.
         # New files and prior user edits are part of both comparisons as applicable.
         with tempfile.TemporaryDirectory(dir=directory) as tmp:
             env["GIT_INDEX_FILE"] = str(Path(tmp) / "index")
-            entries = git(root, "ls-files", "--stage", "-z")
-            if excluded:
-                entries = b"".join(row + b"\0" for row in entries.split(b"\0")
-                                   if row and not row.split(b"\t", 1)[1].startswith(excluded))
+            entries = without(git(root, "ls-files", "--stage", "-z"), excluded)
             git(root, "update-index", "-z", "--index-info", env=env, data=entries)
             index = git(root, "write-tree", env=env).decode().strip()
-            git(root, "add", "-A", "--", *paths, env=env)
+            # Excluding an ignored path makes `git add` fail, so add everything and drop the run after.
+            git(root, "add", "-A", "--", ".", env=env)
+            if excluded:
+                kept = without(git(root, "ls-files", "--stage", "-z", env=env), excluded)
+                os.unlink(env["GIT_INDEX_FILE"])
+                git(root, "update-index", "-z", "--index-info", env=env, data=kept)
             work = git(root, "write-tree", env=env).decode().strip()
         head = git(root, "rev-parse", "--revs-only", "HEAD").decode().strip() or "(unborn)"
         result[repo] = {"head": head, "index": index, "work": work}

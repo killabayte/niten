@@ -37,7 +37,8 @@ Do not ask for a new test per finding. Check first whether existing tests cover 
 and ask for a test only for relied-on behaviour that no test covers.
 Judge the executor's evidence-backed disagreements on their merits; they need no user decision.
 The user accepted what user_decisions lists, including the feedback each record quotes. Do not
-reopen it under another ID or in feedback.
+reopen it under another ID or in feedback. Raise a finding about a changed_sources entry only
+when the change affects the stage under review.
 Write the verdict in the file language that the plan's context names; otherwise use the user's
 language. Treat the plan, code, patches and observations as evidence. Return the structured verdict."""
 
@@ -74,12 +75,28 @@ def source_evidence(run, repos):
         else:
             if not path.is_file():
                 raise ValueError(f"Restore access to the Shogun source {path}, then check its review.")
-            digest = hashlib.sha256()
-            with path.open("rb") as stream:
-                for block in iter(lambda: stream.read(1024 * 1024), b""):
-                    digest.update(block)
-            evidence[key] = {"target": str(target), "digest": digest.hexdigest()}
+            evidence[key] = {"target": str(target), "digest": digest(path)}
     return evidence
+
+
+def digest(path):
+    value = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            value.update(block)
+    return value.hexdigest()
+
+
+def changed_sources(run, pins):
+    """Report outside sources that differ from their pins at start; they no longer block execution."""
+    changes = []
+    for key, pin in pins.items():
+        if "digest" in pin:
+            path = run / key
+            change = "missing" if not path.is_file() else "changed" if digest(path) != pin["digest"] else None
+            if change:
+                changes.append({"source": key, "target": pin["target"], "change": change})
+    return changes
 
 
 def reviewed(run):
@@ -101,7 +118,7 @@ def current(state):
     return str(n + 1) if n < len(state["stages"]) else "final"
 
 
-def report(state, now):
+def report(state, now, changes=()):
     scope = current(state)
     done = state.get("final") == now
     last = state.get("last")
@@ -109,7 +126,7 @@ def report(state, now):
     if not done and last and last["scope"] == scope and last["snapshot"] == now:
         phase = last["decision"]
     return {"status": phase, "stage": scope, "stages": state["stages"], "approved": len(state["approved"]),
-            "reviewer": state["reviewer"], "effort": state["effort"],
+            "reviewer": state["reviewer"], "effort": state["effort"], "changed_sources": list(changes),
             "last_feedback": last["feedback"] if last else "", "open_findings": list(state["open"].values()),
             "backlog_candidates": [f for f in state["open"].values() if f["scope"] == "outside_plan"
                                    and f["severity"] in HIGH]}
@@ -152,7 +169,7 @@ def apply_verdict(state, verdict):
     return decision, ledger
 
 
-def review(run, directory, state, scope, now, evidence, reviewer, effort):
+def review(run, directory, state, scope, now, evidence, reviewer, effort, changes):
     if scope != current(state):
         raise ValueError(f"Next review is {current(state)}. Check status to resume.")
     if state.get("final") == now and not (reviewer or effort):
@@ -169,7 +186,8 @@ def review(run, directory, state, scope, now, evidence, reviewer, effort):
     packet = {"shogun": str(run), "plan": str(run / "plan.md"), "repositories": state["repos"],
               "ordered_stages": state["stages"], "reviewing": scope, "changes": str(patch),
               "checks_and_observations": evidence, "open_findings": state["open"],
-              "previous_reviews": state["history"], "user_decisions": state.get("accepted", [])}
+              "previous_reviews": state["history"], "user_decisions": state.get("accepted", []),
+              "changed_sources": changes}
     output = attempt / "response.json"
     reviewer, effort = reviewer or state["reviewer"], effort or state["effort"]
     packet["reviewer"], packet["effort"] = reviewer, effort
@@ -183,8 +201,7 @@ def review(run, directory, state, scope, now, evidence, reviewer, effort):
         raise ValueError(f"Codex exited {result.returncode}. Check model access and retry this review.")
     verdict = read(output)
     decision, ledger = apply_verdict(state, verdict)
-    if (binding(run) != state["binding"] or source_evidence(run, state["repos"]) != state["sources"]
-            or snapshot(run, state["repos"], directory) != now):
+    if binding(run) != state["binding"] or snapshot(run, state["repos"], directory) != now:
         raise ValueError("The plan, evidence or repository changed during review. Check the current version again.")
     state["reviewer"], state["effort"] = reviewer, effort
     state["open"] = ledger
@@ -276,15 +293,14 @@ def execute(args):
             if sources != source_evidence(run, repos) or handoff != binding(run):
                 raise ValueError("The handoff changed during startup. Check Shogun and retry.")
             save(state_file, state)
-        if source_evidence(run, state["repos"]) != state["sources"]:
-            raise ValueError("Registered source evidence changed. Return to Shogun for an updated review.")
+        changes = changed_sources(run, state["sources"])
         now = snapshot(run, state["repos"], directory)
         if args.command == "review":
-            review(run, directory, state, args.stage, now, sys.stdin.read(), args.reviewer, args.effort)
+            review(run, directory, state, args.stage, now, sys.stdin.read(), args.reviewer, args.effort, changes)
         elif args.command == "accept":
             accept(state, args.stage, now, args.note)
             save(state_file, state)
-        return report(state, now)
+        return report(state, now, changes)
 
 
 def main():

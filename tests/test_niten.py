@@ -92,6 +92,7 @@ class Execution(unittest.TestCase):
         index = self.git("ls-files", "-s")
         self.assertEqual(self.start()["stage"], "1")
         self.review("final", fails="Next review is 1")
+        (self.run_dir / "feedback.md").write_text("run marker\n")
         (self.repo / "writer.py").write_text("encoder\n")
         self.assertEqual(self.review("1")["stage"], "2")
         self.assertEqual(self.start()["approved"], 1)
@@ -109,7 +110,7 @@ class Execution(unittest.TestCase):
         for name in ("command.py", "writer.py"):
             self.assertIn(name, patches[2])
         for patch in patches:
-            for name in ("user.txt", "notes.txt", "session.json"):
+            for name in ("user.txt", "notes.txt", "session.json", "feedback.md"):
                 self.assertNotIn(name, patch)
         self.assertEqual(self.git("ls-files", "-s"), index)
         self.assertEqual((self.repo / "user.txt").read_text(), "user unstaged\n")
@@ -197,10 +198,27 @@ class Execution(unittest.TestCase):
         (self.repo / "user.txt").write_text("intended implementation")
         self.assertEqual(self.review("1")["stage"], "2")
         external.write_text("changed")
-        self.cli("status", self.run_dir, fails="source evidence changed")
-        external.write_text("original")
+        self.assertEqual(self.cli("status", self.run_dir)["changed_sources"],
+                         [{"source": "sources/spec", "target": str(external), "change": "changed"}])
+        external.unlink()
+        self.assertEqual(self.cli("status", self.run_dir)["changed_sources"][0]["change"], "missing")
+        self.review("2")
+        [request] = (self.run_dir / "niten").glob("*/reviews/2-*/request.json")
+        self.assertEqual([(c["source"], c["change"]) for c in json.loads(request.read_text())["changed_sources"]],
+                         [("sources/spec", "missing")])
         (self.run_dir / "plan.md").write_text("new plan")
         self.cli("status", self.run_dir, fails="No execution for this plan version")
+
+    def test_ignored_run_folder(self):
+        (self.repo / ".gitignore").write_text(".shogun/\n")
+        self.start()
+        (self.run_dir / "feedback.md").write_text("run marker\n")
+        (self.repo / "writer.py").write_text("encoder\n")
+        self.assertEqual(self.review("1")["stage"], "2")
+        patch = next((self.run_dir / "niten").glob("*/reviews/1-*/changes.patch")).read_text()
+        self.assertIn("writer.py", patch)
+        self.assertNotIn("feedback.md", patch)
+        self.assertNotIn("run marker", patch)
 
     @unittest.skipUnless(Path(SHOGUN).is_file(), "set NITEN_TEST_SHOGUN for the real handoff")
     def test_real_shogun_handoff(self):

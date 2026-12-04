@@ -55,7 +55,7 @@ Ask Claude to **“Resume this Niten run.”** Niten keeps approvals, patches an
 
 Niten keeps your Git index and commit history intact.
 
-If implementation files change during a review, Astra must review the changes again. Return to Shogun if the plan, a registered external source or evidence in the run changes. Niten keeps a separate record for each approved plan revision.
+If implementation files change during a review, Astra must review the changes again. Return to Shogun if the plan or evidence in the run changes. If a registered source outside your repositories changes, Niten reports it and continues. Niten keeps a separate record for each approved plan revision.
 
 ## Settings
 
