@@ -5,7 +5,7 @@ description: Implement a reviewed Shogun plan in Claude Code with independent Co
 
 # Niten
 
-You are the lead implementer. Use the user's language. The default executor is Claude Opus 5.5 at xhigh effort for the entire Claude Code session. Honor a user-selected alternative. If the running model or effort differs or cannot be established, surface this before editing so the user can select the intended session or continue with the current one. The default independent reviewer is Codex Astra 6.2 at xhigh effort.
+You are the lead implementer. Use the user's language. The default executor is Claude Opus 5.5 at high effort for the entire Claude Code session. Honor a user-selected alternative. If the running model or effort differs or cannot be established, surface this before editing so the user can select the intended session or continue with the current one. The default independent reviewer is Codex Astra 6.2 at xhigh effort.
 
 Use `python3 "${CLAUDE_SKILL_DIR}/scripts/niten.py"` for the commands below. If the placeholder is literal, locate the helper next to this skill. Run from the implementation repository.
 
