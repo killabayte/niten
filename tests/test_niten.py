@@ -134,6 +134,29 @@ class Execution(unittest.TestCase):
         self.reply(decision="needs_input", feedback="Need a reference export.")
         self.assertEqual(self.review("2")["status"], "needs_input")
 
+    def test_user_decides_after_two_calm_rounds(self):
+        self.start()
+        (self.repo / "writer.py").write_text("encoder\n")
+        major = {"id": "M1", "severity": "major", "scope": "in_plan", "detail": "Quoted fields are split."}
+        self.reply(decision="revise", findings=[major])
+        self.assertEqual(self.review("1")["status"], "revise")
+        (self.repo / "writer.py").write_text("encoder v2\n")
+        self.reply(decision="revise", feedback="F2")
+        self.assertEqual(self.review("1")["status"], "ask_user")
+        (self.repo / "writer.py").write_text("edited after review\n")
+        self.cli("accept", self.run_dir, "--stage", "1", "--note", "Accept as is", fails="files changed")
+        status = self.cli("status", self.run_dir)
+        self.assertEqual((status["stage"], status["approved"]), ("1", 0))
+        (self.repo / "writer.py").write_text("encoder v2\n")
+        status = self.cli("accept", self.run_dir, "--stage", "1", "--note", "Accept as is")
+        self.assertEqual(status["stage"], "2")
+        self.assertEqual([f for f in status["open_findings"] if f["scope"] == "in_plan"], [])
+        self.cli("accept", self.run_dir, "--stage", "2", "--note", "Accept", fails="has not asked")
+        self.review("2")
+        [request] = (self.run_dir / "niten").glob("*/reviews/2-*/request.json")
+        self.assertEqual(json.loads(request.read_text())["user_decisions"],
+                         [{"scope": "1", "note": "Accept as is", "feedback": "F2", "findings": ["M1"]}])
+
     def test_provider_errors_resume_staleness_and_role_selection(self):
         self.start()
         (self.tmp / "reply").write_text("null")
