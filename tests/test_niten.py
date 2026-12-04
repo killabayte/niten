@@ -27,15 +27,16 @@ if (fixture / "probe").exists():
     probe, kept, deadline = json.loads((fixture / "probe").read_text()), [], time.time() + 10
     try:
         while time.time() < deadline and len(kept) < 2:
-            s = json.loads(subprocess.run(probe, capture_output=True, text=True, timeout=5).stdout)
+            left = deadline - time.time()
+            s = json.loads(subprocess.run(probe, capture_output=True, text=True, timeout=max(0.1, min(5, left))).stdout)
             if (s["status"], s["call"], s["tool_actions"]) == ("running_or_interrupted", 3, 1) and (
                     not kept or (s["elapsed_seconds"] > kept[0]["elapsed_seconds"]
                                  and s["seconds_since_last_event"] > kept[0]["seconds_since_last_event"])):
                 kept.append(s)
-            time.sleep(0.3)
+            time.sleep(max(0, min(0.3, deadline - time.time())))
         (fixture / "probe.out").write_text(json.dumps(kept))
     except Exception as exc:
-        (fixture / "probe.out").write_text(json.dumps(str(exc)))
+        (fixture / "probe.out").write_text(json.dumps([str(exc)]))
 emit({"type": "item.completed", "item": {"type": "agent_message", "text": "SECRET-TEXT"}})
 if (fixture / "mutate").exists():
     Path((fixture / "mutate").read_text()).write_text("concurrent change")
@@ -87,7 +88,7 @@ class Execution(unittest.TestCase):
         p = subprocess.run([sys.executable, str(SCRIPT), *map(str, args)], cwd=self.repo, env=self.env,
                            input=evidence, capture_output=True, text=True)
         if fails:
-            self.assertNotEqual(p.returncode, 0)
+            self.assertEqual(p.returncode, 2, p.stderr)
             self.assertIn(fails, p.stderr)
         else:
             self.assertEqual(p.returncode, 0, p.stderr)
