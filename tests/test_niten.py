@@ -14,15 +14,34 @@ SHOGUN = os.environ.get("NITEN_TEST_SHOGUN") or ROOT.parent / "shogun/.claude/sk
 APPROVE = {"decision": "approve", "feedback": "Verified the requested behavior.", "findings": [], "resolved": []}
 STAGES = ["Write the CSV encoder", "Connect the export command"]
 PROVIDER = """#!/usr/bin/env python3
-import json, os, sys
+import json, os, subprocess, sys, time
 from pathlib import Path
 fixture = Path(os.environ["NITEN_FIXTURE"])
 payload = json.loads((fixture / "reply").read_text())
 prompt = sys.stdin.read()
 (fixture / "argv").write_text(json.dumps(sys.argv[1:]))
+def emit(event):
+    print(json.dumps(event), flush=True)
+emit({"type": "item.completed", "item": {"type": "command_execution", "command": "cat SECRET-COMMAND"}})
+if (fixture / "probe").exists():
+    probe, kept, deadline = json.loads((fixture / "probe").read_text()), [], time.time() + 10
+    try:
+        while time.time() < deadline and len(kept) < 2:
+            left = deadline - time.time()
+            s = json.loads(subprocess.run(probe, capture_output=True, text=True, timeout=max(0.1, min(5, left))).stdout)
+            if (s["status"], s["call"], s["tool_actions"]) == ("running_or_interrupted", 3, 1) and (
+                    not kept or (s["elapsed_seconds"] > kept[0]["elapsed_seconds"]
+                                 and s["seconds_since_last_event"] > kept[0]["seconds_since_last_event"])):
+                kept.append(s)
+            time.sleep(max(0, min(0.3, deadline - time.time())))
+        (fixture / "probe.out").write_text(json.dumps(kept))
+    except Exception as exc:
+        (fixture / "probe.out").write_text(json.dumps([str(exc)]))
+emit({"type": "item.completed", "item": {"type": "agent_message", "text": "SECRET-TEXT"}})
 if (fixture / "mutate").exists():
     Path((fixture / "mutate").read_text()).write_text("concurrent change")
 if payload is None:
+    emit({"type": "turn.failed", "error": {"message": "Model unavailable"}})
     sys.exit(7)
 Path(sys.argv[sys.argv.index("-o") + 1]).write_text(json.dumps(payload))
 """
@@ -69,7 +88,7 @@ class Execution(unittest.TestCase):
         p = subprocess.run([sys.executable, str(SCRIPT), *map(str, args)], cwd=self.repo, env=self.env,
                            input=evidence, capture_output=True, text=True)
         if fails:
-            self.assertNotEqual(p.returncode, 0)
+            self.assertEqual(p.returncode, 2, p.stderr)
             self.assertIn(fails, p.stderr)
         else:
             self.assertEqual(p.returncode, 0, p.stderr)
@@ -219,6 +238,41 @@ class Execution(unittest.TestCase):
         self.assertIn("writer.py", patch)
         self.assertNotIn("feedback.md", patch)
         self.assertNotIn("run marker", patch)
+
+    def test_review_progress_and_failure_reason(self):
+        self.start()
+        self.assertEqual(self.cli("progress", self.run_dir), {"status": "no_calls"})
+        (self.tmp / "reply").write_text("null")
+        self.review("1", fails="Codex exited 7: Model unavailable")
+        p = self.cli("progress", self.run_dir)
+        self.assertEqual((p["status"], p["exit_code"], p["call"], p["stage"]), ("failed", 7, 1, "1"))
+        (self.tmp / "reply").write_text("{}")
+        self.review("1", fails="Malformed")
+        p = self.cli("progress", self.run_dir)
+        self.assertEqual((p["status"], p["exit_code"], p["call"]), ("failed", 0, 2))
+        (self.tmp / "probe").write_text(json.dumps([sys.executable, str(SCRIPT), "progress", str(self.run_dir)]))
+        self.reply()
+        self.assertEqual(self.review("1")["stage"], "2")
+        samples = json.loads((self.tmp / "probe.out").read_text())
+        self.assertEqual(len(samples), 2, samples)
+        for s in samples:
+            self.assertEqual((s["status"], s["stage"], s["call"], s["tool_actions"]),
+                             ("running_or_interrupted", "1", 3, 1))
+        p = self.cli("progress", self.run_dir)
+        self.assertEqual((p["status"], p["call"], p["exit_code"], p["tool_actions"]), ("answered", 3, 0, 1))
+        self.assertGreaterEqual(p["elapsed_seconds"], 1)
+        self.assertIn("--json", json.loads((self.tmp / "argv").read_text()))
+        keys = {"attempt.started": {"t", "m", "type", "call"},
+                "attempt.finished": {"t", "m", "type", "exit", "answered"}}
+        logs = list((self.run_dir / "niten").glob("*/reviews/*/progress.jsonl"))
+        self.assertEqual(len(logs), 3)
+        for log in logs:
+            text = log.read_text()
+            for line in text.splitlines():
+                event = json.loads(line)
+                self.assertEqual(set(event), keys.get(event["type"], {"t", "m", "type", "item"}))
+            for secret in ("SECRET-COMMAND", "SECRET-TEXT", "Tested the actual CSV", "Model unavailable"):
+                self.assertNotIn(secret, text)
 
     @unittest.skipUnless(Path(SHOGUN).is_file(), "set NITEN_TEST_SHOGUN for the real handoff")
     def test_real_shogun_handoff(self):
