@@ -9,6 +9,8 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 
 from snapshot import repo_root, snapshot, write_patch
 
@@ -16,6 +18,8 @@ from snapshot import repo_root, snapshot, write_patch
 HERE = Path(__file__).resolve().parent
 SCHEMA = HERE / "verdict.schema.json"
 HIGH = {"major", "critical"}
+# Item types of completed tool actions in Codex 0.167.0's exec JSONL stream (as in Shogun).
+TOOL_ITEMS = {"command_execution", "file_change", "mcp_tool_call", "collab_tool_call", "web_search"}
 PROMPT = """You are the independent implementation reviewer, paired with the Claude executor.
 Read the original task, source plan, context and relevant primary sources. The packet names
 the repository roots and a binary-capable Git patch against the actual baseline, including
@@ -169,6 +173,102 @@ def apply_verdict(state, verdict):
     return decision, ledger
 
 
+def clock():
+    """A system-wide clock that wall-clock adjustments cannot move (POSIX CLOCK_MONOTONIC)."""
+    return round(time.clock_gettime(time.CLOCK_MONOTONIC), 3)
+
+
+def mark(out, **event):
+    out.write(json.dumps({"t": round(time.time(), 3), "m": clock(), **event}) + "\n")
+    out.flush()
+
+
+def read_events(log):
+    """The complete JSON lines of a progress log; a line still being written is skipped."""
+    try:
+        text = log.read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return []
+    events = []
+    for line in text.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict):
+            events.append(event)
+    return events
+
+
+def failure_message(event, kind):
+    """Codex reports why a turn failed in error.message or turn.failed.error.message."""
+    if kind == "error":
+        message = event.get("message")
+    elif kind == "turn.failed":
+        message = event.get("error", {}).get("message") if isinstance(event.get("error"), dict) else None
+    else:
+        return None
+    return message.strip()[:1500] if isinstance(message, str) and message.strip() else None
+
+
+def feed(stream, text):
+    try:
+        stream.write(text)
+    except BrokenPipeError:
+        pass
+    finally:
+        try:
+            stream.close()
+        except BrokenPipeError:
+            pass
+
+
+def stream_codex(argv, cwd, prompt, out):
+    """Run Codex with its JSONL stream; log only event and item types. Return the exit code and reason."""
+    process = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                               encoding="utf-8", errors="replace")
+    writer = threading.Thread(target=feed, args=(process.stdin, prompt), daemon=True)
+    writer.start()
+    reason = None
+    for raw in process.stdout:
+        try:
+            event = json.loads(raw)
+        except ValueError:
+            event = None
+        kind = event.get("type") if isinstance(event, dict) else None
+        item = event.get("item") if isinstance(event, dict) else None
+        item_type = item.get("type") if isinstance(item, dict) else None
+        kind = kind if isinstance(kind, str) else "unparsed"
+        mark(out, type=kind, item=item_type if isinstance(item_type, str) else None)
+        if isinstance(event, dict):
+            reason = failure_message(event, kind) or reason
+    writer.join()
+    return process.wait(), reason
+
+
+def progress(directory):
+    """The latest review call's progress, read without the run lock."""
+    latest = None
+    for log in (directory / "reviews").glob("*/progress.jsonl"):
+        events = read_events(log)
+        if events and events[0].get("type") == "attempt.started" and (
+                latest is None or events[0].get("call", 0) > latest[1][0].get("call", 0)):
+            latest = (log, events)
+    if latest is None:
+        return {"status": "no_calls"}
+    log, events = latest
+    start, last = events[0], events[-1]
+    finished = last.get("type") == "attempt.finished"
+    now = last["m"] if finished else clock()
+    elapsed, quiet = now - start["m"], now - last["m"]
+    return {"status": ("answered" if last.get("answered") else "failed") if finished else "running_or_interrupted",
+            "stage": log.parent.name.split("-", 1)[0], "call": start.get("call"),
+            "elapsed_seconds": round(elapsed) if elapsed >= 0 else None,
+            "tool_actions": sum(1 for e in events if e.get("type") == "item.completed" and e.get("item") in TOOL_ITEMS),
+            "seconds_since_last_event": round(quiet) if quiet >= 0 else None,
+            "exit_code": last.get("exit") if finished else None, "progress_log": str(log)}
+
+
 def review(run, directory, state, scope, now, evidence, reviewer, effort, changes):
     if scope != current(state):
         raise ValueError(f"Next review is {current(state)}. Check status to resume.")
@@ -179,6 +279,7 @@ def review(run, directory, state, scope, now, evidence, reviewer, effort, change
     base = state["baseline"] if scope == "final" or not state["approved"] else state["approved"][-1]
     history = directory / "reviews"
     history.mkdir(exist_ok=True)
+    call = 1 + len(list(history.glob("*/progress.jsonl")))
     # Failed or interrupted provider calls keep a separate attempt and never advance state.
     attempt = Path(tempfile.mkdtemp(prefix=f"{scope}-", dir=history))
     patch = attempt / "changes.patch"
@@ -192,15 +293,22 @@ def review(run, directory, state, scope, now, evidence, reviewer, effort, change
     reviewer, effort = reviewer or state["reviewer"], effort or state["effort"]
     packet["reviewer"], packet["effort"] = reviewer, effort
     save(attempt / "request.json", packet)
-    argv = [os.getenv("NITEN_CODEX", "codex"), "exec", "--skip-git-repo-check", "--model", reviewer,
+    argv = [os.getenv("NITEN_CODEX", "codex"), "exec", "--skip-git-repo-check", "--json", "--model", reviewer,
             "-c", "model_reasoning_effort=" + json.dumps(effort), "--output-schema", str(SCHEMA),
             "-o", str(output), "-"]
-    result = subprocess.run(argv, cwd=state["repos"][0], input=(PROMPT + "\n" + json.dumps(packet)),
-                            text=True, stdout=sys.stderr)
-    if result.returncode:
-        raise ValueError(f"Codex exited {result.returncode}. Check model access and retry this review.")
-    verdict = read(output)
-    decision, ledger = apply_verdict(state, verdict)
+    code, answered = None, False
+    with (attempt / "progress.jsonl").open("w", encoding="utf-8") as out:
+        mark(out, type="attempt.started", call=call)
+        try:
+            code, reason = stream_codex(argv, state["repos"][0], PROMPT + "\n" + json.dumps(packet), out)
+            if code:
+                raise ValueError(f"Codex exited {code}: {reason}" if reason else
+                                 f"Codex exited {code}. Check model access and retry this review.")
+            verdict = read(output)
+            decision, ledger = apply_verdict(state, verdict)
+            answered = True
+        finally:
+            mark(out, type="attempt.finished", exit=code, answered=answered)
     if binding(run) != state["binding"] or snapshot(run, state["repos"], directory) != now:
         raise ValueError("The plan, evidence or repository changed during review. Check the current version again.")
     state["reviewer"], state["effort"] = reviewer, effort
@@ -247,18 +355,23 @@ def accept(state, scope, now, note):
     state["last"] = {**last, "decision": "accepted"}
 
 
-def execute(args):
-    run = args.run.expanduser().resolve()
+def locate(path):
+    """The Shogun run, its current handoff binding and this plan version's Niten directory."""
+    run = path.expanduser().resolve()
     if run.is_file() and run.name == "plan.md":
         run = run.parent
     if run.parent.name != "plans" or run.parent.parent.name != ".shogun" or not (run / "state.json").is_file():
         raise ValueError("Supply a Shogun .shogun/plans/<run> directory or its plan.md.")
     handoff = binding(run)
+    version = hashlib.sha256(json.dumps(handoff, sort_keys=True).encode()).hexdigest()[:20]
+    return run, handoff, run / "niten" / version
+
+
+def execute(args):
+    run, handoff, directory = locate(args.run)
     if not handoff["review"]:
         reviewed(run)
         raise ValueError("Shogun has no completed review for this plan.")
-    version = hashlib.sha256(json.dumps(handoff, sort_keys=True).encode()).hexdigest()[:20]
-    directory = run / "niten" / version
     state_file = directory / "session.json"
     if args.command != "start" and not state_file.exists():
         raise ValueError("No execution for this plan version. Check Shogun status and start the reviewed plan.")
@@ -323,9 +436,13 @@ def main():
     accepting.add_argument("run", type=Path)
     accepting.add_argument("--stage", required=True, help="current stage number or final")
     accepting.add_argument("--note", required=True, help="the user's decision, in English")
+    watch = sub.add_parser("progress", help="report the latest review call's progress while it runs")
+    watch.add_argument("run", type=Path)
     args = parser.parse_args()
     try:
-        print(json.dumps(execute(args), indent=2, ensure_ascii=False))
+        # progress only reads, so it never waits for the lock a running review holds.
+        result = progress(locate(args.run)[2]) if args.command == "progress" else execute(args)
+        print(json.dumps(result, indent=2, ensure_ascii=False))
     except (ValueError, KeyError, OSError) as exc:
         parser.exit(2, f"niten: {exc}\n")
 
