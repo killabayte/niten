@@ -65,7 +65,12 @@ def write_patch(before, after, directory, path):
             env = object_env(root, directory / f"objects-{i}")
             new = after[repo]
             stream.write(f"\nRepository {repo}\nHEAD {old['head']} .. {new['head']}\n".encode())
-            for key, title in [("work", "Working files"), ("index", "Staged files")]:
+            diffs = {key: git(root, "diff", "--no-ext-diff", "--no-textconv", "--binary",
+                              old[key], new[key], env=env) for key in ("work", "index")}
+            if diffs["work"] == diffs["index"]:
+                sections = [("Working and staged files (identical)", diffs["work"])]
+            else:
+                sections = [("Working files", diffs["work"]), ("Staged files", diffs["index"])]
+            for title, diff in sections:
                 stream.write(f"\n{title}\n".encode())
-                stream.write(git(root, "diff", "--no-ext-diff", "--no-textconv", "--binary",
-                                 old[key], new[key], env=env) or b"(unchanged)\n")
+                stream.write(diff or b"(unchanged)\n")
