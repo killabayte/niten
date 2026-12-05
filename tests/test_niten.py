@@ -43,6 +43,7 @@ if (fixture / "mutate").exists():
 if payload is None:
     emit({"type": "turn.failed", "error": {"message": "Model unavailable"}})
     sys.exit(7)
+emit({"type": "turn.completed", "usage": {"input_tokens": 100, "cached_input_tokens": 40, "output_tokens": 5}})
 Path(sys.argv[sys.argv.index("-o") + 1]).write_text(json.dumps(payload))
 """
 
@@ -284,7 +285,8 @@ class Execution(unittest.TestCase):
         self.assertGreaterEqual(p["elapsed_seconds"], 1)
         self.assertIn("--json", json.loads((self.tmp / "argv").read_text()))
         keys = {"attempt.started": {"t", "m", "type", "call"},
-                "attempt.finished": {"t", "m", "type", "exit", "answered"}}
+                "attempt.finished": {"t", "m", "type", "exit", "answered",
+                                     "input_tokens", "cached_input_tokens", "output_tokens"}}
         logs = list((self.run_dir / "niten").glob("*/reviews/*/progress.jsonl"))
         self.assertEqual(len(logs), 3)
         for log in logs:
@@ -294,6 +296,12 @@ class Execution(unittest.TestCase):
                 self.assertEqual(set(event), keys.get(event["type"], {"t", "m", "type", "item"}))
             for secret in ("SECRET-COMMAND", "SECRET-TEXT", "Tested the actual CSV", "Model unavailable"):
                 self.assertNotIn(secret, text)
+        cost = self.cli("stats", self.run_dir, "--json")
+        self.assertEqual((cost["plan_versions"], list(cost["stages"])), (1, ["1"]))
+        stage = cost["stages"]["1"]
+        self.assertEqual((stage["calls"], stage["tool_actions"], stage["input_tokens"], stage["cached_input_tokens"],
+                          stage["output_tokens"]), (1, {"value": 1, "measured": 1}, {"value": 100, "measured": 1},
+                                                    {"value": 40, "measured": 1}, {"value": 5, "measured": 1}))
 
     @unittest.skipUnless(Path(SHOGUN).is_file(), "set NITEN_TEST_SHOGUN for the real handoff")
     def test_real_shogun_handoff(self):
