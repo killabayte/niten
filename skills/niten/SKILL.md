@@ -20,7 +20,7 @@ description: Implement a reviewed Shogun plan in Claude Code with independent Co
 2. **Implement one stage.**
    - Choose the approach, tools, checks and sources that fit the stage. Preserve existing user edits. Both partners may follow leads, inspect primary materials and use their research tools.
    - When missing evidence, permission or a decision affects delivery, ask one plain question and say in one line what it blocks.
-   - Record the commands, results, limitations and any external operation IDs that acceptance needs. Keep sensitive values out of review notes. Commits and delivery follow the user's usual workflow.
+   - Record the commands, results, limitations and any external operation IDs that acceptance needs. Record the exact test commands and their results, because the reviewer's sandbox often cannot run tests. When CI ran the commit under review, record the run link, the commit SHA its job checked out, and the conclusion. Keep sensitive values out of review notes. Commits and delivery follow the user's usual workflow.
 3. **Request independent review.**
    - Call `review RUN --stage N` with the evidence on stdin, as a background command, and wait: a review can outlast a foreground timeout. While waiting, run `progress RUN` and tell the user the elapsed time, action count and time since the last activity in one plain line, for example "Astra: 12 min, 9 actions, last activity 40 s ago".
    - The helper supplies the plan, repositories, stage patch, earlier verdicts and open findings. Read the full feedback.
