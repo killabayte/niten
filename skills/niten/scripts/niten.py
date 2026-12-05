@@ -23,7 +23,8 @@ TOOL_ITEMS = {"command_execution", "file_change", "mcp_tool_call", "collab_tool_
 PROMPT = """You are the independent implementation reviewer, paired with the Claude executor.
 Read the original task, source plan, context and relevant primary sources. The packet names
 the repository roots and a binary-capable Git patch against the actual baseline, including
-working files and staged changes. Inspect the files and verify the evidence yourself using
+working files and staged changes; identical working and staged diffs appear once, under
+"Working and staged files (identical)". Inspect the files and verify the evidence yourself using
 your configured tools. Both partners may investigate freely. Leave implementation to Claude.
 For a stage, judge the actual change and its acceptance criteria. For the final review,
 judge the entire plan, every stage, interactions, end-to-end checks and scope coverage.
@@ -39,6 +40,12 @@ delivers, or mislead the user. Unlikely misuse that the plan's non-goals leave o
 most, for example hand-edited internal files, concurrent runs or edits during a run.
 Do not ask for a new test per finding. Check first whether existing tests cover the behaviour,
 and ask for a test only for relied-on behaviour that no test covers.
+Your sandbox may block writes, network or installs, so test suites may not run there; mention
+that at most once and never as a finding. Run the focused checks you can. Otherwise rely on the
+executor's recorded commands and results, and on a CI run only when the commit its job checked
+out (shown in its checkout log or a printed `git rev-parse HEAD`) equals the repository's current
+HEAD and git status shows no changes outside the Shogun run folder. When a criterion needs
+execution none of these cover, return needs_input naming the command and the result to record.
 Judge the executor's evidence-backed disagreements on their merits; they need no user decision.
 The user accepted what user_decisions lists, including the feedback each record quotes. Do not
 reopen it under another ID or in feedback. Raise a finding about a changed_sources entry only

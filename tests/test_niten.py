@@ -107,6 +107,27 @@ class Execution(unittest.TestCase):
         return [{"id": scope + level, "severity": level, "scope": scope, "detail": "Evidence for " + level}
                 for level in ("critical", "major", "medium", "low")]
 
+    def test_identical_diffs_written_once(self):
+        self.start()
+        (self.repo / "writer.py").write_text("encoder v1\n")
+        self.git("add", "writer.py")
+        self.review("1")
+        (self.repo / "command.py").write_text("staged line\n")
+        self.git("add", "command.py")
+        (self.repo / "command.py").write_text("working line\n")
+        self.review("2")
+        directory = next((self.run_dir / "niten").glob("*/session.json"))
+        reviews = [Path(p).parent for p in json.loads(directory.read_text())["history"]]
+        same, different = [(p / "changes.patch").read_text() for p in reviews]
+        self.assertEqual(same.count("Working and staged files (identical)"), 1)
+        self.assertNotIn("\nStaged files\n", same)
+        self.assertEqual(same.count("diff --git a/writer.py"), 1)
+        work, staged = different.split("\nStaged files\n")
+        self.assertIn("+working line", work)
+        self.assertNotIn("+staged line", work)
+        self.assertIn("+staged line", staged)
+        self.assertNotIn("(identical)", different)
+
     def test_order_diffs_existing_work_and_final_recheck(self):
         index = self.git("ls-files", "-s")
         self.assertEqual(self.start()["stage"], "1")
