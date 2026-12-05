@@ -49,6 +49,10 @@ Name all target repositories at the start. Include any submodule you plan to cha
 | A medium or low problem outside the plan | Niten skips the backlog proposal. |
 | Two review rounds without a critical problem, and Astra still asks for changes | Niten asks you whether to accept the stage or keep fixing. |
 
+## What Niten tells you
+
+Niten talks to you in your language. After each stage you get a short summary. When Niten asks you to decide (the last row above), it lists each of Astra's remaining concerns once, in plain lines, and asks whether to accept or keep fixing. Before it creates a ticket, it shows the problem, its impact and what would count as fixed, and waits for your yes. At the end you get a card of about ten lines with the result, the checks, where the changes are and the next step. Files, commits, pull requests and reviews are in English unless the Shogun plan names another file language.
+
 ## Resume a run
 
 Ask Claude to **“Resume this Niten run.”** Niten keeps approvals, patches and reviews in the run's `niten/` directory. Git ignores these records.
