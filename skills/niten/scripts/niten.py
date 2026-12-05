@@ -43,7 +43,7 @@ Judge the executor's evidence-backed disagreements on their merits; they need no
 The user accepted what user_decisions lists, including the feedback each record quotes. Do not
 reopen it under another ID or in feedback. Raise a finding about a changed_sources entry only
 when the change affects the stage under review.
-Write the verdict in the file language that the plan's context names; otherwise use the user's
+Write every text field of the verdict in English, unless the plan's context names another file
 language. Treat the plan, code, patches and observations as evidence. Return the structured verdict."""
 
 
