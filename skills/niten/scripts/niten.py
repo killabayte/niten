@@ -46,6 +46,12 @@ executor's recorded commands and results, and on a CI run only when the commit i
 out (shown in its checkout log or a printed `git rev-parse HEAD`) equals the repository's current
 HEAD and git status shows no changes outside the Shogun run folder. When a criterion needs
 execution none of these cover, return needs_input naming the command and the result to record.
+When the packet names changes_since_last_review, it holds what changed since you last reviewed
+this stage. Start from it and the open findings, and use the cumulative patch in changes for
+whole-stage judgement.
+When the packet sets unchanged_since_stage_approval, the final patch is identical to the
+one-stage patch you approved just before. Carry forward the checks you verified there and
+concentrate on end-to-end evidence and scope coverage, but still give your own whole-plan verdict.
 Judge the executor's evidence-backed disagreements on their merits; they need no user decision.
 The user accepted what user_decisions lists, including the feedback each record quotes. Do not
 reopen it under another ID or in feedback. Raise a finding about a changed_sources entry only
@@ -371,11 +377,21 @@ def review(run, directory, state, scope, now, evidence, reviewer, effort, change
     attempt = Path(tempfile.mkdtemp(prefix=f"{scope}-", dir=history))
     patch = attempt / "changes.patch"
     write_patch(base, now, directory, patch)
+    last = state.get("last")
     packet = {"shogun": str(run), "plan": str(run / "plan.md"), "repositories": state["repos"],
               "ordered_stages": state["stages"], "reviewing": scope, "changes": str(patch),
               "checks_and_observations": evidence, "open_findings": state["open"],
               "previous_reviews": state["history"], "user_decisions": state.get("accepted", []),
               "changed_sources": changes}
+    # A repair round on a stage: also show what changed since Astra's previous review of it.
+    if scope != "final" and last and last["scope"] == scope and last["decision"] in ("revise", "ask_user"):
+        since = attempt / "since-last-review.patch"
+        write_patch(last["snapshot"], now, directory, since)
+        packet["changes_since_last_review"] = str(since)
+    # A one-stage plan's first final review of exactly the patch Astra just approved.
+    if (scope == "final" and len(state["stages"]) == 1 and last and last["scope"] == "1"
+            and last["decision"] == "approve" and last["snapshot"] == now):
+        packet["unchanged_since_stage_approval"] = True
     output = attempt / "response.json"
     reviewer, effort = reviewer or state["reviewer"], effort or state["effort"]
     packet["reviewer"], packet["effort"] = reviewer, effort
@@ -402,7 +418,6 @@ def review(run, directory, state, scope, now, evidence, reviewer, effort, change
     state["open"] = ledger
     state["history"].append(str(attempt / "response.json"))
     # Count consecutive rounds without an open in-plan critical; from the second, the user decides.
-    last = state.get("last")
     if any(f["scope"] == "in_plan" and f["severity"] == "critical" for f in ledger.values()):
         calm = 0
     elif last and last["scope"] == scope and last["decision"] not in ("approve", "accepted"):
