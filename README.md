@@ -51,7 +51,7 @@ Name all target repositories at the start. Include any submodule you plan to cha
 
 ## What Niten tells you
 
-Niten talks to you in your language. After each stage you get a short summary. When Niten asks you to decide (the last row above), it lists each of Astra's remaining concerns once, in plain lines, and asks whether to accept or keep fixing. Before it creates a ticket, it shows the problem, its impact and what would count as fixed, and waits for your yes. At the end you get a card of about ten lines with the result, the checks, where the changes are and the next step. Files, commits, pull requests and reviews are in English unless the Shogun plan names another file language.
+After each stage, Niten gives you a short summary in your language. When Niten asks you to decide (the last row above), it lists each of Astra's remaining concerns once, in plain lines, and asks whether to accept or keep fixing. Before it creates a ticket, it shows the problem, its impact and what would count as fixed, and waits for your yes. At the end you get a card of about ten lines with the result, the checks, where the changes are and the next step. Files, commits, pull requests and reviews are in English unless the Shogun plan names another file language.
 
 ## Resume a run
 
