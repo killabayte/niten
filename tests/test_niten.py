@@ -104,6 +104,11 @@ class Execution(unittest.TestCase):
     def review(self, stage, *extra, **kw):
         return self.cli("review", self.run_dir, "--stage", stage, *extra, evidence="Tested the actual CSV.", **kw)
 
+    def requests(self):
+        session = next((self.run_dir / "niten").glob("*/session.json"))
+        return [json.loads((Path(p).parent / "request.json").read_text())
+                for p in json.loads(session.read_text())["history"]]
+
     def findings(self, scope):
         return [{"id": scope + level, "severity": level, "scope": scope, "detail": "Evidence for " + level}
                 for level in ("critical", "major", "medium", "low")]
@@ -162,6 +167,11 @@ class Execution(unittest.TestCase):
         (self.repo / "writer.py").write_text("revised\n")
         self.reply()
         self.assertEqual(self.review("final")["status"], "complete")
+        finals = [r for r in self.requests() if r["reviewing"] == "final"]
+        self.assertEqual(len(finals), 3)
+        for request in finals:
+            self.assertNotIn("unchanged_since_stage_approval", request)
+            self.assertNotIn("changes_since_last_review", request)
 
     def test_scope_and_severity_and_explicit_resolution(self):
         self.start()
@@ -175,6 +185,9 @@ class Execution(unittest.TestCase):
         self.assertEqual(self.review("1")["stage"], "2")
         self.reply(decision="needs_input", feedback="Need a reference export.")
         self.assertEqual(self.review("2")["status"], "needs_input")
+        self.reply()
+        self.review("2")
+        self.assertNotIn("changes_since_last_review", self.requests()[-1])
 
     def test_user_decides_after_two_calm_rounds(self):
         self.start()
@@ -185,6 +198,12 @@ class Execution(unittest.TestCase):
         (self.repo / "writer.py").write_text("encoder v2\n")
         self.reply(decision="revise", feedback="F2")
         self.assertEqual(self.review("1")["status"], "ask_user")
+        first, second = self.requests()
+        self.assertNotIn("changes_since_last_review", first)
+        since = Path(second["changes_since_last_review"]).read_text()
+        self.assertIn("-encoder\n", since)
+        self.assertIn("+encoder v2", since)
+        self.assertIn("new file mode", Path(second["changes"]).read_text())
         (self.repo / "writer.py").write_text("edited after review\n")
         self.cli("accept", self.run_dir, "--stage", "1", "--note", "Accept as is", fails="files changed")
         status = self.cli("status", self.run_dir)
@@ -226,6 +245,32 @@ class Execution(unittest.TestCase):
         self.assertIn("new.txt", patch)
         self.assertIn("changed.txt", patch)
         self.assertEqual(self.review("final")["status"], "complete")
+        self.assertIs(self.requests()[-1]["unchanged_since_stage_approval"], True)
+
+    def test_edit_after_stage_approval_clears_carry_forward(self):
+        self.cli("start", self.run_dir, "--stage", "Deliver one")
+        (self.repo / "writer.py").write_text("encoder\n")
+        self.assertEqual(self.review("1")["stage"], "final")
+        (self.repo / "writer.py").write_text("edited after approval\n")
+        self.review("final")
+        final = self.requests()[-1]
+        self.assertIn("+edited after approval", Path(final["changes"]).read_text())
+        self.assertNotIn("unchanged_since_stage_approval", final)
+
+    def test_accepted_stage_gets_no_carry_forward(self):
+        self.cli("start", self.run_dir, "--stage", "Deliver one")
+        (self.repo / "writer.py").write_text("encoder\n")
+        major = {"id": "M1", "severity": "major", "scope": "in_plan", "detail": "Quoted fields are split."}
+        self.reply(decision="revise", findings=[major])
+        self.review("1")
+        self.reply(decision="revise", feedback="F2")
+        self.assertEqual(self.review("1")["status"], "ask_user")
+        self.cli("accept", self.run_dir, "--stage", "1", "--note", "Accept as is")
+        self.reply()
+        self.review("final")
+        final = self.requests()[-1]
+        self.assertNotIn("unchanged_since_stage_approval", final)
+        self.assertEqual([d["scope"] for d in final["user_decisions"]], ["1"])
 
     def test_only_reviewed_shogun_and_current_evidence(self):
         self.env["TEST_PHASE"] = "draft"
