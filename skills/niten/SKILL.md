@@ -22,7 +22,7 @@ description: Implement a reviewed Shogun plan in Claude Code with independent Co
    - When missing evidence, permission or a decision affects delivery, ask one plain question and say in one line what it blocks.
    - Record the commands, results, limitations and any external operation IDs that acceptance needs. Keep sensitive values out of review notes. Commits and delivery follow the user's usual workflow.
 3. **Request independent review.**
-   - Call `review RUN --stage N` with the evidence on stdin, as a background command, and wait: a review can outlast a foreground timeout. Meanwhile `progress RUN` gives a one-line update, for example "Astra: 12 min, 9 actions, last activity 40 s ago".
+   - Call `review RUN --stage N` with the evidence on stdin, as a background command, and wait: a review can outlast a foreground timeout. While waiting, run `progress RUN` and tell the user the elapsed time, action count and time since the last activity in one plain line, for example "Astra: 12 min, 9 actions, last activity 40 s ago".
    - The helper supplies the plan, repositories, stage patch, earlier verdicts and open findings. Read the full feedback.
    - Fix real in-scope defects, without a new test per finding where existing tests cover the behaviour. Answer unlikely or non-goal findings with evidence instead of code.
    - On `ask_user`, write: "Astra still has <n> concerns:", then one plain line per reason, each once: every open in-plan finding and every further reason in `last_feedback`. End with "Accepting accepts all of them. Accept as is, or keep fixing?" On accept, run `accept RUN --stage N --note "<their words in English>"`.
