@@ -230,13 +230,29 @@ def feed(stream, text):
             pass
 
 
+TOKEN_KEYS = ("input_tokens", "cached_input_tokens", "output_tokens")
+
+
+def number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def codex_tokens(usages):
+    """Sum each counter over a call's turn.completed usage; None when any turn lacks it."""
+    return {key: sum(u[key] for u in usages) if usages and all(isinstance(u, dict) and number(u.get(key))
+                                                               for u in usages) else None
+            for key in TOKEN_KEYS}
+
+
 def stream_codex(argv, cwd, prompt, out):
-    """Run Codex with its JSONL stream; log only event and item types. Return the exit code and reason."""
+    """Run Codex with its JSONL stream; log only event and item types.
+
+    Return the exit code, the failure reason and the provider-reported tokens."""
     process = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
                                encoding="utf-8", errors="replace")
     writer = threading.Thread(target=feed, args=(process.stdin, prompt), daemon=True)
     writer.start()
-    reason = None
+    reason, usages = None, []
     for raw in process.stdout:
         try:
             event = json.loads(raw)
@@ -249,8 +265,10 @@ def stream_codex(argv, cwd, prompt, out):
         mark(out, type=kind, item=item_type if isinstance(item_type, str) else None)
         if isinstance(event, dict):
             reason = failure_message(event, kind) or reason
+            if kind == "turn.completed":
+                usages.append(event.get("usage"))
     writer.join()
-    return process.wait(), reason
+    return process.wait(), reason, codex_tokens(usages)
 
 
 def progress(directory):
@@ -274,6 +292,68 @@ def progress(directory):
             "tool_actions": sum(1 for e in events if e.get("type") == "item.completed" and e.get("item") in TOOL_ITEMS),
             "seconds_since_last_event": round(quiet) if quiet >= 0 else None,
             "exit_code": last.get("exit") if finished else None, "progress_log": str(log)}
+
+
+COUNTERS = ("elapsed_seconds", "tool_actions") + TOKEN_KEYS
+
+
+def call_metrics(attempt):
+    """One completed call's counters from its progress log; None where it was not recorded."""
+    events = read_events(attempt / "progress.jsonl")
+    if not (events and events[0].get("type") == "attempt.started" and events[-1].get("type") == "attempt.finished"):
+        return {}
+    start, end = events[0], events[-1]
+    return {"elapsed_seconds": round(end["m"] - start["m"], 3),
+            "tool_actions": sum(1 for e in events if e.get("type") == "item.completed" and e.get("item") in TOOL_ITEMS),
+            **{key: end.get(key) for key in TOKEN_KEYS}}
+
+
+def stats(run):
+    """Completed review calls per stage across every plan version, read without the run lock."""
+    calls, versions = {}, 0
+    for session in sorted((run / "niten").glob("*/session.json")):
+        try:
+            history = read(session)["history"]
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        versions += 1
+        for entry in history:
+            attempt = Path(entry).parent
+            calls.setdefault(attempt.name.split("-", 1)[0], []).append(call_metrics(attempt))
+    order = sorted(calls, key=lambda label: (label == "final", int(label) if label.isdigit() else 0, label))
+    def group(items):
+        result = {"calls": len(items)}
+        for key in COUNTERS:
+            known = [item[key] for item in items if number(item.get(key))]
+            result[key] = {"value": round(sum(known), 3) if known else None, "measured": len(known)}
+        return result
+    return {"plan_versions": versions, "stages": {label: group(calls[label]) for label in order},
+            "total": group([item for label in order for item in calls[label]])}
+
+
+def stats_text(result):
+    def duration(seconds):
+        minutes, seconds = divmod(round(seconds), 60)
+        return f"{minutes}m {seconds}s" if minutes else f"{seconds}s"
+    def shown(group, key, form):
+        counter = group[key]
+        if not counter["measured"]:
+            return "n/a"
+        text = form(counter["value"])
+        if counter["measured"] < group["calls"]:
+            text += f" ({counter['measured']} of {group['calls']} measured)"
+        return text
+    def line(group):
+        count = lambda value: f"{round(value):,}"
+        return (f"time {shown(group, 'elapsed_seconds', duration)}, actions {shown(group, 'tool_actions', count)}, "
+                f"tokens in {shown(group, 'input_tokens', count)}, cached {shown(group, 'cached_input_tokens', count)}, "
+                f"out {shown(group, 'output_tokens', count)}")
+    lines = [f"plan versions {result['plan_versions']}"]
+    for label, group in result["stages"].items():
+        name = "final" if label == "final" else f"stage {label}"
+        lines.append(f"{name} {group['calls']} call{'s' if group['calls'] != 1 else ''}: {line(group)}")
+    lines.append(f"total {result['total']['calls']} completed calls, {line(result['total'])}")
+    return "\n".join(lines)
 
 
 def review(run, directory, state, scope, now, evidence, reviewer, effort, changes):
@@ -303,11 +383,11 @@ def review(run, directory, state, scope, now, evidence, reviewer, effort, change
     argv = [os.getenv("NITEN_CODEX", "codex"), "exec", "--skip-git-repo-check", "--json", "--model", reviewer,
             "-c", "model_reasoning_effort=" + json.dumps(effort), "--output-schema", str(SCHEMA),
             "-o", str(output), "-"]
-    code, answered = None, False
+    code, answered, tokens = None, False, dict.fromkeys(TOKEN_KEYS)
     with (attempt / "progress.jsonl").open("w", encoding="utf-8") as out:
         mark(out, type="attempt.started", call=call)
         try:
-            code, reason = stream_codex(argv, state["repos"][0], PROMPT + "\n" + json.dumps(packet), out)
+            code, reason, tokens = stream_codex(argv, state["repos"][0], PROMPT + "\n" + json.dumps(packet), out)
             if code:
                 raise ValueError(f"Codex exited {code}: {reason}" if reason else
                                  f"Codex exited {code}. Check model access and retry this review.")
@@ -315,7 +395,7 @@ def review(run, directory, state, scope, now, evidence, reviewer, effort, change
             decision, ledger = apply_verdict(state, verdict)
             answered = True
         finally:
-            mark(out, type="attempt.finished", exit=code, answered=answered)
+            mark(out, type="attempt.finished", exit=code, answered=answered, **tokens)
     if binding(run) != state["binding"] or snapshot(run, state["repos"], directory) != now:
         raise ValueError("The plan, evidence or repository changed during review. Check the current version again.")
     state["reviewer"], state["effort"] = reviewer, effort
@@ -445,10 +525,21 @@ def main():
     accepting.add_argument("--note", required=True, help="the user's decision, in English")
     watch = sub.add_parser("progress", help="report the latest review call's progress while it runs")
     watch.add_argument("run", type=Path)
+    cost = sub.add_parser("stats", help="report completed review calls, time, actions and tokens as text")
+    cost.add_argument("run", type=Path)
+    cost.add_argument("--json", action="store_true", help="print the figures as JSON")
     args = parser.parse_args()
     try:
         # progress only reads, so it never waits for the lock a running review holds.
-        result = progress(locate(args.run)[2]) if args.command == "progress" else execute(args)
+        if args.command == "stats":
+            result = stats(locate(args.run)[0])
+            if not args.json:
+                print(stats_text(result))
+                return
+        elif args.command == "progress":
+            result = progress(locate(args.run)[2])
+        else:
+            result = execute(args)
         print(json.dumps(result, indent=2, ensure_ascii=False))
     except (ValueError, KeyError, OSError) as exc:
         parser.exit(2, f"niten: {exc}\n")
