@@ -34,7 +34,7 @@ In the same conversation, ask Claude to **“Implement this Shogun plan with Ast
 
 1. Niten checks that Shogun reports `reviewed`. A private Git snapshot records your existing edits and staged changes.
 2. Opus implements one stage. Astra checks the changes since the last approval and the test results against the stage requirements.
-3. If Astra requests a fix, Opus revises the stage. The next stage starts after Astra approves the current one, or after you accept it when Niten asks.
+3. If Astra requests a fix, Opus revises the stage. On a repair round, Astra starts from what changed since her last review. The next stage starts after Astra approves the current one, or after you accept it when Niten asks.
 4. Astra checks the full change against the plan, using the first snapshot. If Opus makes a fix, Astra repeats the final review. The work is complete when Astra approves it, or when you accept it when Niten asks.
 
 Name all target repositories at the start. Include any submodule you plan to change. For work outside Git, supply command results or other evidence.
