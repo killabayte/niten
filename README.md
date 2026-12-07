@@ -78,6 +78,6 @@ Before an upgrade, finish old Niten runs. The installer saves a backup before it
 
 ## Development
 
-To run the tests, use `python3 -m unittest discover -s tests -v`. The tests use temporary repositories and simulated model responses. For the Shogun integration test, set `NITEN_TEST_SHOGUN` to the installed `shogun.py`.
+To run the tests, use `python3 -m unittest discover -s tests -v`. To improve the skill from real runs, open Claude Code in this clone and say "run the Niten improvement cycle"; the models follow [improve/README.md](improve/README.md). The tests use temporary repositories and simulated model responses. For the Shogun integration test, set `NITEN_TEST_SHOGUN` to the installed `shogun.py`.
 
 The [guide](site/) uses static files. To preview it, run `python3 -m http.server --directory site`. To publish the reviewed guide, run `git subtree push --prefix=site origin gh-pages`.
