@@ -1,0 +1,27 @@
+# Ledger
+
+One entry per cycle, including `no change`, `inconclusive` and discarded candidates. Append at the end. Never edit an earlier entry. Write counts and causes in your own words; never copy text, IDs or names from a real run.
+
+```markdown
+## Cycle N, YYYY-MM-DD: <the change in a few words> (merged | discarded | inconclusive | no change)
+Evidence: skill <commit>; <n> runs read, <n> completed; <n> stages, <n> approved at the first review, <n> accepted with open points; <n> defects first found by a final review; <n> changes fixed after delivery; ideas used: <IDs>.
+Earlier cycles: cycle <n> (#<pull request>) merged | discarded (<the owner's reason>) | inconclusive; field check: <figure> was <x>, is now <y>.
+Cause: <your words>, seen in <n> runs.
+Change: <files, one sentence>. Words the models read: <before> -> <after>.
+Prediction: <test, review case or figure; direction; what must not get worse; what would disprove it>.
+Proof: <test name; replay labels and verdicts; Niten's final review>.
+Result: <prediction true or false; decision>.
+Calls: <Codex> + <claude -p>.
+Field check to do: after <n> runs on the new version, expect <figure> to be <y>.
+```
+
+## Cycle 0, 2026-12-06: expert review and this folder (no change)
+Evidence: skill c8ef9f8; no real runs read; the suite passed (13 tests).
+Earlier cycles: none.
+Cause: two independent reviews of the helper, the prompt, the tests and the Shogun contract (Fable 5.2 and Astra 6.2, maximum effort), then their check of this folder.
+Change: added `improve/` and the `improve-niten` project skill; no change to the Niten skill. Words the models read: 1,559.
+Prediction: none.
+Proof: none.
+Result: ideas N1 to N10 recorded in `IDEAS.md`; the review rounds are in `research/cycle-0/`.
+Calls: 0 + 0 inside Niten; the reviews ran outside it.
+Field check to do: none.
