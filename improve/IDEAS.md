@@ -1,0 +1,94 @@
+# Ideas
+
+One entry per idea. Status is `open`, `accepted N` (merged in cycle N), `rejected N` with the condition that reopens it, or `watch`. Code references are for commit c8ef9f8.
+
+Two independent reviews (Fable 5.2 and Astra 6.2, 2026-12-06) produced N1 to N10; see `research/cycle-0/`. Most of them were reproduced with the real helper, a simulated reviewer and real Git repositories. They are ranked by value to the user. The suggested order of work is different: N6 first, because it must land before Shogun's I2; then the round count from N8, which takes minutes; then the review cases and their runner (`improve/README.md`, step 6), because N4 changes what Astra reads; then N4, the read-only sandbox directly followed by `--check`, because the sandbox alone takes away the test runs that Astra can make herself where the Codex configuration lets her write; then N1, N2, N3, N5 and N7; then N10, N9 and the rest of N8.
+
+## N1. Review the final evidence again when it changes (open)
+
+- **Problem.** When the files are the same as at the final approval, `review --stage final` returns at once (`niten.py:368`), before it reads the evidence. Reproduced: after an approved delivery, a failing external check for the same files (a deploy, a CI rerun) leaves the status `complete` with no review call.
+- **Change.** Bind the final approval to a digest of the evidence as well as the files. New evidence for the same files gets a review. A provider failure during that review leaves the final review pending.
+- **Check.** Identical evidence reuses the approval. A later failing check reaches Astra.
+- **Cost.** 2 to 3 hours. Medium risk.
+
+## N2. Keep the first snapshot when the plan is reviewed again mid-run (open)
+
+- **Problem.** Records are keyed by plan version, and each version takes a new baseline at `start` (`niten.py:505-507`). Returning to Shogun mid-run is a designed path. Reproduced by both reviewers: stage 1 is approved, the plan is reviewed again, both stages of the new version and the final review are approved, and the final patch has the second stage's file but not the first's. The README promises that the final review uses the first snapshot.
+- **Change.** On `start`, when the run already has another version with the same repositories, keep that version's first baseline and its private objects, and compare the final review against it. Stage approvals start again. `status` says that the execution continues an earlier plan version.
+- **Check.** Implement A, revise the plan, implement B. The final patch has A and B and leaves out an unrelated edit made before both.
+- **Cost.** 3 to 6 hours. Medium risk: it copies Git objects between record folders.
+
+## N3. A commit neither hides delivered work nor reopens a review (open)
+
+- **Problem.** A snapshot is the head, the index and the working tree, and six places compare whole snapshots; the sixth decides whether Astra is told that the final patch is the stage patch she approved (`niten.py:393`). A commit changes the head and the index without changing a file. Reproduced: a commit of the approved files after the final approval turns `complete` back into `final_review`, which asks for another paid review of identical files; a stage committed after its approval shows up again in the next stage's patch. The other way round, the patch prints the old and new head IDs but compares only the staged and working trees: when files that were staged before `start` are committed, the patch shows no hunks for them (`snapshot.py:61`).
+- **Change.** Compare snapshots in one function used at all six places. Keep an approval across a commit only when the commit holds exactly the reviewed change and the index holds nothing new; otherwise reopen the review and show the diff of the committed tree. When the head moves, add that labelled diff once, and handle an unborn branch. Write "Staged files" only for changes that are staged and not committed. Set the identical-patch hint from the patches themselves.
+- **Check.** A commit after the final approval keeps `complete`; an edit after it reopens the final review. An approved change of two hunks, of which only one is committed, reopens the review and shows the committed diff. A commit of a pre-staged user file and the intended change shows both files and which one predated the work.
+- **Cost.** 4 to 6 hours. Medium risk: it changes what "the same files" means.
+
+## N4. Niten runs the stage's checks itself, and Astra's sandbox is read-only (open)
+
+- **Problem.** The test results that Astra judges are text written by the executor (`niten.py:383`, `SKILL.md:23`), and the prompt tells Astra to rely on them (`niten.py:44-45`). Nothing ties that text to the files under review. Separately, Niten passes no `--sandbox` to Codex (`niten.py:399-401`), while Shogun passes `--sandbox read-only`. What Astra may do then depends on the user's Codex configuration, and a file that she or her test run writes voids the paid review (`niten.py:415-416`; reproduced).
+- **Change.** Two pull requests. (a) Add `--sandbox read-only` to the Codex call, with `NITEN_REVIEW_SANDBOX` as the override. (b) `review RUN --stage N --check "CMD"`, repeatable: the helper runs each command just before the snapshot and puts the command, exit code, duration and the end of the output into the packet. A failing check stops before the Codex call unless the user allows it. `SKILL.md` step 2 passes the test commands with `--check`. The prompt sentence that tells Astra to treat these results as observed is a wording change, proven with seeded review cases.
+- **Check.** The fake-provider test asserts the sandbox flag. A failing check makes no provider call; passing checks reach the packet with their exit codes; a check that writes a file does not void the review.
+- **Cost.** 1 hour for (a), 4 to 5 hours for (b). Medium risk for both: (a) alone makes Astra rely on the executor's notes in every project, so merge (b) right after it.
+
+## N5. Check the Shogun handoff again during the run (open)
+
+- **Problem.** Niten asks Shogun for its status only at the first `start` of a plan version (`niten.py:119-132`, `:482-484`). Reproduced: a later Shogun author request leaves the plan version and review ID unchanged, Shogun reports `needs_input`, and Niten still reports `complete`. A changed source copy inside the Shogun run is listed in `changed_sources`, like a changed outside source, and an added source is not reported at all; in both cases Niten stays `complete`. A request that arrives during a background review passes the check after the call (`niten.py:415`), and one that arrives after `ask_user` passes `accept` (`:446`).
+- **Change.** On resume, before each review call, just before a verdict is applied and before `accept`, check the Shogun decisions that withdraw readiness (a pending draft, an author request, an open blocking finding) and the registered paths and link targets, and treat a changed source copy, or a changed list of sources, as a withdrawn handoff. `start` saves the paths, link targets and bytes (`niten.py:80-95`), but later checks compare only the bytes of the saved entries (`:106-115`), so an added or relinked source goes unnoticed; compare the whole saved map at each of these points. A withdrawn handoff keeps the stage pending. An edit to an implementation file still proceeds, and a change to an outside source stays a notice, as the README says.
+- **Check.** A late author request pauses the execution, also when it arrives during a review or after `ask_user`; an informational consult and an edit of an implementation file do not. A changed or added source copy asks for a fresh handoff.
+- **Cost.** 4 to 6 hours. Medium risk. It also covers Shogun's I8, which lets a consult withdraw readiness.
+
+## N6. Keep every Shogun run out of the snapshot (open)
+
+- **Problem.** The snapshot leaves out only the current run's folder (`snapshot.py:41`). Reproduced by both reviewers: another run under `.shogun/plans/` appears in the stage patch with its task, context and plan, so another task's private text reaches the reviewer; a change in another run during a review voids the paid review; and when Shogun's I2 adds `.shogun/plans/.gitignore`, existing runs show up as deleted files in executions in flight.
+- **Change.** Leave out the whole `.shogun/plans/` folder (one line in `snapshot.py`).
+- **Check.** A sibling run that is created and changed during an execution appears in no patch and voids no review, also when it was tracked.
+- **Cost.** 1 to 2 hours. Low risk. Merge it before Shogun's I2.
+
+## N7. Take the stage list from the plan's headings (open)
+
+- **Problem.** The executor types the stage list (`SKILL.md:16`, `:18`), and it is frozen at the first `start`, even before any review (`niten.py:498-500`; reproduced). Astra is told to flag skipped or combined stages (`niten.py:31`), but nobody can fix such a finding. Shogun's plan standard now requires `## Stage N: <title>` headings.
+- **Change.** `start` reads the numbered `## Stage N:` headings when `--stage` is absent, and refuses a `--stage` list of another length unless the executor says why. A second `start` may replace the list while no review is recorded.
+- **Check.** The headings are used; a `## Later` heading is not a stage; a combined list is refused; the list can be corrected before the first review; a plan without the headings still needs `--stage`.
+- **Cost.** 2 hours. Low risk.
+
+## N8. Count rounds and calls correctly, and keep a review the user paid for (open)
+
+- **Problem.** A `needs_input` round counts toward the user's "accept or keep fixing" question (`niten.py:420-428`). Reproduced: `needs_input`, then the first real review with one major finding, and the user is asked before any fix. A completed answer is dropped when the files changed during the review or the verdict cannot be applied (`niten.py:173-181`, `:415-416`), and `stats` reads only applied reviews (`niten.py:317-330`). Reproduced: after a voided review, `stats` shows no call although `progress.jsonl` has it.
+- **Change.** A round counts toward the question only when its decision is not `needs_input`. `stats` adds attempted, failed and unapplied calls to the applied count. When the files changed during a review, return `stale_review` with the feedback as advice and leave the counters as they were.
+- **Check.** `needs_input, revise, revise` gives `needs_input, revise, ask_user`. Two failures and one approval show three attempts and one applied verdict.
+- **Cost.** 3 hours, as two pull requests. Low risk.
+
+## N9. Make each run a record that a cycle can use (open)
+
+- **Problem.** A run does not say which skill text produced a review, which files the review saw (the snapshot of a rejected round is overwritten at `niten.py:429`), or what happened to the change after delivery.
+- **Change.** Write `record.json` beside each `request.json`: the skill version (12 hex digits of a SHA-256 over the skill files), a UTC time, the Codex version, and the two snapshots. In `SKILL.md` step 4, when the user returns to a delivered run, ask once how it went and write `Outcome: merged as delivered | fixed after delivery | dropped`. Agree the question with Shogun's I6, so that the user is asked once.
+- **Check.** The record has the four fields, and a diff of its two trees reproduces `changes.patch`.
+- **Cost.** 3 hours, as two pull requests. Low risk.
+
+## N10. Test the Shogun that users install, and Python 3.9 (open)
+
+- **Problem.** CI checks the handoff against Shogun cf2742b (`ci.yml:20`), while users install Shogun `main`. The handoff test is skipped without a failure when no Shogun is found (`tests/test_niten.py:351`). CI runs Python 3.12 only, while the README promises 3.9.
+- **Change.** Pin a current Shogun commit, run on Python 3.9 and 3.12, add a non-blocking weekly job against Shogun `main`, and fail CI when the handoff test is skipped. Extend the test with a registered source and a `needs_input` reply.
+- **Check.** The CI page shows the jobs. A Shogun change that breaks the handoff shows up within a week.
+- **Cost.** 1 to 2 hours. No risk for users.
+
+## Smaller ideas
+
+- open: record exactly what the user accepted: the finding details and the review they came from, so that a later stage that gives an accepted limitation a new consequence still gets a finding (`niten.py:438-452`).
+- open: drop the examples from the severity rule (`niten.py:39-40`): in a user's project, concurrent runs can be the intended use. Prove it with a seeded case whose plan delivers a concurrent worker.
+- open: repair a verdict that cannot be applied in the same Codex session (`codex exec resume`), instead of losing the review to a mistyped finding ID.
+- open: `progress` cannot tell a running review from an interrupted one; a probe of the run lock would.
+- open: every `status`, `review` and `accept` hashes the whole tree; seed the temporary index from the real one for large repositories.
+- open: pre-approve the helper with `allowed-tools` in the skill's frontmatter.
+- open: record declined backlog proposals, so that a cycle can count proposals that were noise.
+- open: a plain message when `codex` is not installed.
+- open: a live session on the candidate with `claude --plugin-dir ../niten-cycle-N`. Not tried.
+- watch: `TOOL_ITEMS` is copied from Shogun and pinned to Codex 0.167.0 (`niten.py:21-22`).
+- watch: `--bare` may become the default for `claude -p`.
+- later: drop the hook migration from `install.sh` when the previous release is out of use.
+
+## Shogun's ideas and Niten
+
+Shogun 41187ea meets Niten's handoff contract (both reviewers). Four of Shogun's ideas need a matching step here: I2 needs N6 first; I3's `## Later` section needs N7; I6's outcome question should be shared with N9; I8 lets a consult withdraw readiness, which N5 notices.
