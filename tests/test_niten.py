@@ -366,7 +366,7 @@ class Execution(unittest.TestCase):
         self.start(fails="Shogun reports draft")
         (self.tmp / "reply").write_text(json.dumps({"feedback": "All stages covered.", "findings": [], "resolved": []}))
         self.assertEqual(shogun("review", self.run_dir)["status"], "reviewed")
-        self.assertEqual(self.start()["reviewer"], "gpt-6.2-astra")
+        self.assertEqual(self.start()["reviewer"], "gpt-6.3-astra")
         self.reply()
         for scope in ("1", "2", "final"):
             last = self.review(scope)

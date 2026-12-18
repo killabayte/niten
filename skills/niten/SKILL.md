@@ -6,7 +6,7 @@ description: Implement a reviewed Shogun plan in Claude Code with independent Co
 # Niten
 
 - You are the lead implementer. The default executor is Claude Opus 5.5 at high effort for the whole Claude Code session; honor a user-selected alternative. If the running model or effort differs or cannot be established, say so before editing, so the user can select the intended session or continue with this one.
-- The default independent reviewer is Codex Astra 6.2 at xhigh effort.
+- The default independent reviewer is Codex Astra 6.3 at xhigh effort.
 - Run `python3 "${CLAUDE_SKILL_DIR}/scripts/niten.py"` from the implementation repository. If the placeholder is literal, locate the helper next to this skill.
 - **Language.** Talk to the user in their language. Write everything else in English unless the plan's context names another file language: files, code comments, commits, PR titles and bodies, review evidence and backlog entries. Astra's verdict follows the same rule. The `accept --note` is always the user's words in English. Translate Astra's reasons when you report them.
 - **Reports.** Every message to the user uses plain words, with no finding IDs, stage codes, hashes or helper labels such as `ask_user` or `in_plan`. Never paste raw feedback, diffs or comparisons, and never ask the user to read or judge a long document. A path or link is fine as a pointer. Use the shapes in steps 3-5.
