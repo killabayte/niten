@@ -19,7 +19,7 @@ cd niten
 In the repository you want to change, start Claude Code.
 
 ```sh
-claude --model claude-opus-5-5 --effort high
+claude --model claude-opus-5-5 --effort xhigh
 ```
 
 In the same conversation, ask Claude to **“Implement this Shogun plan with Astra.”** Otherwise, give Niten the run directory or its plan file.
@@ -69,7 +69,7 @@ For callers, `python3 skills/niten/scripts/niten.py` accepts `start RUN --repo R
 
 | Setting | Default | How to change it |
 | --- | --- | --- |
-| Implementer | Claude Opus 5.5, `high` | Start Claude Code with `--model` and `--effort`. |
+| Implementer | Claude Opus 5.5, `xhigh` | Start Claude Code with `--model` and `--effort`. |
 | Reviewer | Codex Astra 6.3, `xhigh` | Name the model in your request or set `NITEN_REVIEW_MODEL` and `NITEN_REVIEW_EFFORT`. |
 | Shogun helper | Claude Code's skills directory | Set `NITEN_SHOGUN` to the path of `shogun.py`. |
 | Codex CLI | `codex` on `PATH` | Set `NITEN_CODEX` to the executable path. |
