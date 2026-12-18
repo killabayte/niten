@@ -529,7 +529,7 @@ def main():
     start.add_argument("run", type=Path)
     start.add_argument("--stage", action="append", required=True, help="one original stage in plan order")
     start.add_argument("--repo", type=Path, action="append", help="implementation repository (default: current)")
-    start.add_argument("--reviewer", default=os.getenv("NITEN_REVIEW_MODEL", "gpt-6.2-astra"))
+    start.add_argument("--reviewer", default=os.getenv("NITEN_REVIEW_MODEL", "gpt-6.3-astra"))
     start.add_argument("--effort", default=os.getenv("NITEN_REVIEW_EFFORT", "xhigh"))
     status = sub.add_parser("status", help="resume and inspect the current stage and review")
     status.add_argument("run", type=Path)

@@ -70,13 +70,24 @@ For callers, `python3 skills/niten/scripts/niten.py` accepts `start RUN --repo R
 | Setting | Default | How to change it |
 | --- | --- | --- |
 | Implementer | Claude Opus 5.5, `high` | Start Claude Code with `--model` and `--effort`. |
-| Reviewer | Codex Astra 6.2, `xhigh` | Name the model in your request or set `NITEN_REVIEW_MODEL` and `NITEN_REVIEW_EFFORT`. |
+| Reviewer | Codex Astra 6.3, `xhigh` | Name the model in your request or set `NITEN_REVIEW_MODEL` and `NITEN_REVIEW_EFFORT`. |
 | Shogun helper | Claude Code's skills directory | Set `NITEN_SHOGUN` to the path of `shogun.py`. |
 | Codex CLI | `codex` on `PATH` | Set `NITEN_CODEX` to the executable path. |
 
 The installer links the skill into `~/.claude/skills` or `$CLAUDE_CONFIG_DIR/skills`.
 
 Before an upgrade, finish old Niten runs. The installer saves a backup before it removes old Niten hooks. It keeps existing logs. To remove the skill link, run `./install.sh uninstall`.
+
+## The family
+
+| Project | Role |
+| --- | --- |
+| [Shinobi](https://github.com/killabayte/shinobi) | Research and evidence |
+| [Shogun](https://github.com/killabayte/shogun) | Plan: Opus writes, Codex Astra reviews |
+| **Niten** | Implement: Opus builds each stage, Astra reviews it |
+| [Kagami](https://github.com/killabayte/kagami) | Independent acceptance of the finished change |
+| [Kurama](https://github.com/killabayte/kurama) | Runs the whole chain, with your approval of the plan |
+| [Tengu](https://github.com/killabayte/tengu) | Periodic review of all of the above |
 
 ## Development
 
