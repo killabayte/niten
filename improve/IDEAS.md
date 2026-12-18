@@ -92,3 +92,7 @@ Two independent reviews (Fable 5.2 and Astra 6.2, 2026-12-06) produced N1 to N10
 ## Shogun's ideas and Niten
 
 Shogun cf4231d meets Niten's handoff contract (both reviewers). Four of Shogun's ideas need a matching step here: I2 needs N6 first; I3's `## Later` section needs N7; I6's outcome question should be shared with N9; I8 lets a consult withdraw readiness, which N5 notices.
+
+## N11. Identify the completed result for Kurama (candidate)
+
+Kagami K13 needs two public fields. Return the plan version and digest of the complete snapshot under the existing lock. A second final review can change the digest without changing the version. The wider source inventory in Kagami K5 remains open.

@@ -515,7 +515,11 @@ def execute(args):
         elif args.command == "accept":
             accept(state, args.stage, now, args.note)
             save(state_file, state)
-        return report(state, now, changes)
+        result = report(state, now, changes)
+        if result["status"] == "complete":
+            result.update(version=directory.name, result_sha256=hashlib.sha256(
+                json.dumps(now, sort_keys=True).encode()).hexdigest())
+        return result
 
 
 def main():
