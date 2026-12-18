@@ -25,3 +25,7 @@ Proof: none.
 Result: ideas N1 to N10 recorded in `IDEAS.md`; the review rounds are in `research/cycle-0/`.
 Calls: 0 + 0 inside Niten; the reviews ran outside it.
 Field check to do: none.
+
+## Kurama follow-up · 2026-12-18 (candidate)
+
+N11 on b346afa. Expose both result identifiers with no new command or model turn. Check the same plan before and after a final repair in `test_order_diffs_existing_work_and_final_recheck` and compare against Kagami in Kurama’s family suite. No live calls.

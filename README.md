@@ -63,6 +63,8 @@ While Astra reviews, you can ask Claude for her progress: elapsed time, actions 
 
 If implementation files change during a review, Astra must review the changes again. Return to Shogun if the plan or evidence in the run changes. If a registered source outside your repositories changes, Niten reports it and continues. Niten keeps a separate record for each approved plan revision.
 
+For callers, `python3 skills/niten/scripts/niten.py` accepts `start RUN --repo ROOT --stage TITLE --reviewer MODEL --effort LEVEL` (repeat repositories and stages in order), `review RUN --stage NUMBER|final` with evidence on stdin, and `status RUN`. Each prints JSON. A `complete` reply includes the plan `version` and the final snapshot’s `result_sha256`. Compare both with Kagami before recovering a saved verdict. Check `changed_sources` separately.
+
 ## Settings
 
 | Setting | Default | How to change it |

@@ -160,6 +160,8 @@ class Execution(unittest.TestCase):
                 self.assertNotIn(name, patch)
         self.assertEqual(self.git("ls-files", "-s"), index)
         self.assertEqual((self.repo / "user.txt").read_text(), "user unstaged\n")
+        before = self.cli("status", self.run_dir)
+        self.assertEqual(before["version"], directory.parent.name)
         (self.repo / "writer.py").write_text("after final\n")
         self.assertEqual(self.cli("status", self.run_dir)["status"], "final_review")
         self.reply(decision="revise")
@@ -167,6 +169,9 @@ class Execution(unittest.TestCase):
         (self.repo / "writer.py").write_text("revised\n")
         self.reply()
         self.assertEqual(self.review("final")["status"], "complete")
+        after = self.cli("status", self.run_dir)
+        self.assertEqual(after["version"], before["version"])
+        self.assertNotEqual(after["result_sha256"], before["result_sha256"])
         finals = [r for r in self.requests() if r["reviewing"] == "final"]
         self.assertEqual(len(finals), 3)
         for request in finals:
