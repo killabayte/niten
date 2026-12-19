@@ -26,7 +26,7 @@ def object_env(root, store):
 
 
 def without(entries, prefix):
-    """Drop `ls-files --stage -z` rows under the run folder."""
+    """Drop `ls-files --stage -z` rows under the folder of Shogun runs."""
     if not prefix:
         return entries
     return b"".join(row + b"\0" for row in entries.split(b"\0")
@@ -38,7 +38,7 @@ def snapshot(run, repos, directory):
     for number, repo in enumerate(repos):
         root = Path(repo)
         env = object_env(root, directory / f"objects-{number}")
-        excluded = os.fsencode(run.relative_to(root)) + b"/" if run.is_relative_to(root) else None
+        excluded = os.fsencode(run.parent.relative_to(root)) + b"/" if run.is_relative_to(root) else None
         # Reconstruct the staged tree in a temporary index, then overlay the worktree.
         # New files and prior user edits are part of both comparisons as applicable.
         with tempfile.TemporaryDirectory(dir=directory) as tmp:
@@ -46,7 +46,7 @@ def snapshot(run, repos, directory):
             entries = without(git(root, "ls-files", "--stage", "-z"), excluded)
             git(root, "update-index", "-z", "--index-info", env=env, data=entries)
             index = git(root, "write-tree", env=env).decode().strip()
-            # Excluding an ignored path makes `git add` fail, so add everything and drop the run after.
+            # Excluding an ignored path makes `git add` fail, so add everything and drop the runs after.
             git(root, "add", "-A", "--", ".", env=env)
             if excluded:
                 kept = without(git(root, "ls-files", "--stage", "-z", env=env), excluded)
