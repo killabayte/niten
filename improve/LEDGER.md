@@ -29,3 +29,11 @@ Field check to do: none.
 ## Kurama follow-up · 2026-12-18 (candidate)
 
 N11 on b346afa. Expose both result identifiers with no new command or model turn. Check the same plan before and after a final repair in `test_order_diffs_existing_work_and_final_recheck` and compare against Kagami in Kurama’s family suite. No live calls.
+
+## Release 1.0.0 · 2026-12-19 (merged)
+
+Earlier entry: the Kurama follow-up (N11) merged as #1.
+Cause: the pre-release review by Fable 5.2 and Astra 6.3 reproduced N1, N5 and N6 with the real helper, a simulated reviewer and real Git repositories.
+Change: a final review with new evidence for the same files reaches Astra, and the approval waits for it (N1); an execution stops on a planner request, a pending draft or a changed source list in the Shogun run (N5); the snapshot leaves out every Shogun run (N6); `install.sh` no longer migrates the October hooks; the README, Makefile, cover and guide follow the family layout. Words the models read: unchanged.
+Proof: the suite (13 tests); the three cases are checked inside `test_order_diffs_existing_work_and_final_recheck` and `test_only_reviewed_shogun_and_current_evidence`.
+Field check to do: none.
