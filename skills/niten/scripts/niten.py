@@ -18,7 +18,7 @@ from snapshot import repo_root, snapshot, write_patch
 HERE = Path(__file__).resolve().parent
 SCHEMA = HERE / "verdict.schema.json"
 HIGH = {"major", "critical"}
-# Item types of completed tool actions in Codex 0.167.0's exec JSONL stream (as in Shogun).
+# Item types counted as tool actions, as in Shogun: checked against Codex 0.179.0, and tool_call stays out.
 TOOL_ITEMS = {"command_execution", "file_change", "mcp_tool_call", "collab_tool_call", "web_search"}
 PROMPT = """You are the independent implementation reviewer, paired with the Claude executor.
 Read the original task, source plan, context and relevant primary sources. The packet names

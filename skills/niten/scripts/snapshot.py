@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 
@@ -29,6 +30,21 @@ def object_env(root, store):
 RUNS = ("--", ".", ":(exclude,glob)**/.shogun/plans/**")
 
 
+def seed(root, env):
+    """Overlay the worktree on a copy of the user's index, so that Git hashes only the files that look changed."""
+    source = root / os.fsdecode(git(root, "rev-parse", "--git-path", "index")).rstrip("\n")
+    if not source.is_file():  # nothing was ever staged
+        return
+    # With its time: Git checks again what changed close to it. As in `git add -A`, a file that Git counts as
+    # unchanged keeps its staged content, also when a new attribute would convert it.
+    shutil.copy2(source, env["GIT_INDEX_FILE"])
+    rows = git(root, "ls-files", "-v", "-z", env=env).split(b"\0")
+    hidden = b"".join(row[2:] + b"\0" for row in rows if row[:1].islower() or row[:1] == b"S")
+    # A file marked assume-unchanged or skip-worktree would keep its staged content. Git clears one flag per call.
+    for flag in ("--no-assume-unchanged", "--no-skip-worktree") if hidden else ():
+        git(root, "update-index", flag, "-z", "--stdin", env=env, data=hidden)
+
+
 def snapshot(repos, directory):
     result = {}
     for number, repo in enumerate(repos):
@@ -41,6 +57,7 @@ def snapshot(repos, directory):
             entries = git(root, "ls-files", "--stage", "-z", *RUNS)
             git(root, "update-index", "-z", "--index-info", env=env, data=entries)
             index = git(root, "write-tree", env=env).decode().strip()
+            seed(root, env)
             # Excluding an ignored path makes `git add` fail, so add everything and drop the runs after.
             git(root, "add", "-A", "--", ".", env=env)
             kept = git(root, "ls-files", "--stage", "-z", *RUNS, env=env)
