@@ -4,7 +4,7 @@ One entry per idea. Status is `open`, `accepted N` (merged in cycle N), `rejecte
 
 Two independent reviews (Fable 5.2 and Astra 6.2, 2026-12-06) produced N1 to N10; see `research/cycle-0/`. Most of them were reproduced with the real helper, a simulated reviewer and real Git repositories. They are ranked by value to the user. The suggested order of work is different: N6 first, because it must land before Shogun's I2; then the round count from N8, which takes minutes; then the review cases and their runner (`improve/README.md`, step 6), because N4 changes what Astra reads; then N4, the read-only sandbox directly followed by `--check`, because the sandbox alone takes away the test runs that Astra can make herself where the Codex configuration lets her write; then N1, N2, N3, N5 and N7; then N10, N9 and the rest of N8.
 
-## N1. Review the final evidence again when it changes (open)
+## N1. Review the final evidence again when it changes (accepted, release 1.0.0)
 
 - **Problem.** When the files are the same as at the final approval, `review --stage final` returns at once (`niten.py:368`), before it reads the evidence. Reproduced: after an approved delivery, a failing external check for the same files (a deploy, a CI rerun) leaves the status `complete` with no review call.
 - **Change.** Bind the final approval to a digest of the evidence as well as the files. New evidence for the same files gets a review. A provider failure during that review leaves the final review pending.
@@ -32,14 +32,15 @@ Two independent reviews (Fable 5.2 and Astra 6.2, 2026-12-06) produced N1 to N10
 - **Check.** The fake-provider test asserts the sandbox flag. A failing check makes no provider call; passing checks reach the packet with their exit codes; a check that writes a file does not void the review.
 - **Cost.** 1 hour for (a), 4 to 5 hours for (b). Medium risk for both: (a) alone makes Astra rely on the executor's notes in every project, so merge (b) right after it.
 
-## N5. Check the Shogun handoff again during the run (open)
+## N5. Check the Shogun handoff again during the run (accepted, release 1.0.0)
 
 - **Problem.** Niten asks Shogun for its status only at the first `start` of a plan version (`niten.py:119-132`, `:482-484`). Reproduced: a later Shogun author request leaves the plan version and review ID unchanged, Shogun reports `needs_input`, and Niten still reports `complete`. A changed source copy inside the Shogun run is listed in `changed_sources`, like a changed outside source, and an added source is not reported at all; in both cases Niten stays `complete`. A request that arrives during a background review passes the check after the call (`niten.py:415`), and one that arrives after `ask_user` passes `accept` (`:446`).
 - **Change.** On resume, before each review call, just before a verdict is applied and before `accept`, check the Shogun decisions that withdraw readiness (a pending draft, an author request, an open blocking finding) and the registered paths and link targets, and treat a changed source copy, or a changed list of sources, as a withdrawn handoff. `start` saves the paths, link targets and bytes (`niten.py:80-95`), but later checks compare only the bytes of the saved entries (`:106-115`), so an added or relinked source goes unnoticed; compare the whole saved map at each of these points. A withdrawn handoff keeps the stage pending. An edit to an implementation file still proceeds, and a change to an outside source stays a notice, as the README says.
 - **Check.** A late author request pauses the execution, also when it arrives during a review or after `ask_user`; an informational consult and an edit of an implementation file do not. A changed or added source copy asks for a fresh handoff.
-- **Cost.** 4 to 6 hours. Medium risk. It also covers Shogun's I8, which lets a consult withdraw readiness.
+- **Cost.** 4 to 6 hours. Medium risk.
+- **Done.** `start`, `status`, `review` and `accept` on an existing execution, and the check after a review call, stop on a planner request, a pending or newer draft, or a source that was added, removed, relinked or changed inside the run. `stats` and `progress` still answer. An open blocking finding needs a new review, which already changes the handoff. A consult request (Shogun's I8) is not covered.
 
-## N6. Keep every Shogun run out of the snapshot (open)
+## N6. Keep every Shogun run out of the snapshot (accepted, release 1.0.0)
 
 - **Problem.** The snapshot leaves out only the current run's folder (`snapshot.py:41`). Reproduced by both reviewers: another run under `.shogun/plans/` appears in the stage patch with its task, context and plan, so another task's private text reaches the reviewer; a change in another run during a review voids the paid review; and when Shogun's I2 adds `.shogun/plans/.gitignore`, existing runs show up as deleted files in executions in flight.
 - **Change.** Leave out the whole `.shogun/plans/` folder (one line in `snapshot.py`).
@@ -87,12 +88,12 @@ Two independent reviews (Fable 5.2 and Astra 6.2, 2026-12-06) produced N1 to N10
 - open: a live session on the candidate with `claude --plugin-dir ../niten-cycle-N`. Not tried.
 - watch: `TOOL_ITEMS` is copied from Shogun and pinned to Codex 0.167.0 (`niten.py:21-22`).
 - watch: `--bare` may become the default for `claude -p`.
-- later: drop the hook migration from `install.sh` when the previous release is out of use.
+- done (release 1.0.0): the hook migration is gone from `install.sh`.
 
 ## Shogun's ideas and Niten
 
-Shogun cf4231d meets Niten's handoff contract (both reviewers). Four of Shogun's ideas need a matching step here: I2 needs N6 first; I3's `## Later` section needs N7; I6's outcome question should be shared with N9; I8 lets a consult withdraw readiness, which N5 notices.
+Shogun cf4231d meets Niten's handoff contract (both reviewers). Four of Shogun's ideas need a matching step here: I2 needs N6 first; I3's `## Later` section needs N7; I6's outcome question should be shared with N9; I8 lets a consult withdraw readiness, which Niten does not check yet.
 
-## N11. Identify the completed result for Kurama (candidate)
+## N11. Identify the completed result for Kurama (accepted, Kurama follow-up)
 
 Kagami K13 needs two public fields. Return the plan version and digest of the complete snapshot under the existing lock. A second final review can change the digest without changing the version. The wider source inventory in Kagami K5 remains open.

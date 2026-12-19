@@ -116,6 +116,21 @@ def changed_sources(run, pins):
     return changes
 
 
+def withdrawn(run, pins):
+    """Why the handoff no longer stands although its files and review ID are unchanged, or None."""
+    shogun = read(run / "state.json")
+    author = shogun.get("author", {})
+    if (author.get("requests") or "pending_draft" in shogun  # the last clause is Shogun's own current_review
+            or author.get("message", "") != shogun.get("review", {}).get("author_message", "")):
+        return "Shogun's planner has an open request or a newer draft."
+    paths = {str(p.relative_to(run)): p for p in (run / "sources").rglob("*") if not p.is_dir()}
+    moved = sorted(set(paths) ^ set(pins)) or [
+        k for k, p in paths.items() if str(p.resolve()) != pins[k].get("implementation_file", pins[k].get("target"))
+        or not p.is_symlink() and digest(p) != pins[k]["digest"]]
+    if moved:
+        return "Sources in the Shogun run were added, removed, relinked or changed: " + ", ".join(moved) + "."
+
+
 def reviewed(run):
     config = Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude"))
     helper = Path(os.environ.get("NITEN_SHOGUN", config / "skills/shogun/shogun.py")).expanduser()
@@ -365,8 +380,14 @@ def stats_text(result):
 def review(run, directory, state, scope, now, evidence, reviewer, effort, changes):
     if scope != current(state):
         raise ValueError(f"Next review is {current(state)}. Check status to resume.")
-    if state.get("final") == now and not (reviewer or effort):
-        return
+    proof = hashlib.sha256(evidence.encode()).hexdigest()
+    if state.get("final") == now:
+        if evidence.strip() and state["last"].get("evidence") != proof:
+            # New evidence for the same files: the approval waits for this review, also when the provider fails.
+            state.update(final=None, last=None)
+            save(directory / "session.json", state)
+        elif not (reviewer or effort):
+            return
     if not evidence.strip():
         raise ValueError("Supply the executor's changes, checks and observations on stdin.")
     base = state["baseline"] if scope == "final" or not state["approved"] else state["approved"][-1]
@@ -412,7 +433,8 @@ def review(run, directory, state, scope, now, evidence, reviewer, effort, change
             answered = True
         finally:
             mark(out, type="attempt.finished", exit=code, answered=answered, **tokens)
-    if binding(run) != state["binding"] or snapshot(run, state["repos"], directory) != now:
+    if (binding(run) != state["binding"] or withdrawn(run, state["sources"])
+            or snapshot(state["repos"], directory) != now):
         raise ValueError("The plan, evidence or repository changed during review. Check the current version again.")
     state["reviewer"], state["effort"] = reviewer, effort
     state["open"] = ledger
@@ -427,7 +449,7 @@ def review(run, directory, state, scope, now, evidence, reviewer, effort, change
     if calm >= 2 and decision == "revise":
         decision = "ask_user"
     state["last"] = {"scope": scope, "decision": decision, "feedback": verdict["feedback"], "snapshot": now,
-                     "calm": calm}
+                     "calm": calm, "evidence": proof}
     if scope == "final":
         state["final"] = now if decision == "approve" else None
     elif decision == "approve":
@@ -495,6 +517,9 @@ def execute(args):
             raise ValueError("The Shogun handoff changed. Recheck its status.")
         if state_file.exists():
             state = read(state_file)
+            reason = withdrawn(run, state["sources"])
+            if reason:
+                raise ValueError(reason + " Continue in Shogun.")
             if args.command == "start" and (args.stage != state["stages"] or
                     (args.repo and list(dict.fromkeys(map(repo_root, args.repo))) != state["repos"])):
                 raise ValueError("This run already has an execution. Use status to resume its original stages and repositories.")
@@ -504,12 +529,12 @@ def execute(args):
                 raise ValueError("Give each plan stage a distinct, nonempty description.")
             state = {"binding": handoff, "stages": stages, "repos": repos, "approved": [], "history": [],
                      "open": {}, "reviewer": args.reviewer, "effort": args.effort, "sources": sources,
-                     "baseline": snapshot(run, repos, directory)}
+                     "baseline": snapshot(repos, directory)}
             if sources != source_evidence(run, repos) or handoff != binding(run):
                 raise ValueError("The handoff changed during startup. Check Shogun and retry.")
             save(state_file, state)
         changes = changed_sources(run, state["sources"])
-        now = snapshot(run, state["repos"], directory)
+        now = snapshot(state["repos"], directory)
         if args.command == "review":
             review(run, directory, state, args.stage, now, sys.stdin.read(), args.reviewer, args.effort, changes)
         elif args.command == "accept":

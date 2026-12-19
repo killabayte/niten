@@ -42,7 +42,7 @@ This cycle's number is one more than the highest cycle number in the ledger and 
 Run the tests against the installed Shogun, and count the words. A skipped test is a failure.
 
 ```sh
-NITEN_TEST_SHOGUN="$HOME/.claude/skills/shogun/shogun.py" python3 -m unittest discover -s tests
+NITEN_TEST_SHOGUN="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/shogun/shogun.py" python3 -m unittest discover -s tests
 python3 -c 'import re,pathlib as p;d=p.Path("skills/niten");q=chr(34)*3;t=(d/"SKILL.md").read_text()+re.search("PROMPT = "+q+"(.*?)"+q,(d/"scripts/niten.py").read_text(),re.S).group(1);print(len(t.split()))'
 ```
 

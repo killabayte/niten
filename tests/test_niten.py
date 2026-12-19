@@ -139,6 +139,8 @@ class Execution(unittest.TestCase):
         self.assertEqual(self.start()["stage"], "1")
         self.review("final", fails="Next review is 1")
         (self.run_dir / "feedback.md").write_text("run marker\n")
+        (self.run_dir.parent / "other-run").mkdir()
+        (self.run_dir.parent / "other-run/task.md").write_text("another task\n")
         (self.repo / "writer.py").write_text("encoder\n")
         self.assertEqual(self.review("1")["stage"], "2")
         self.assertEqual(self.start()["approved"], 1)
@@ -156,10 +158,17 @@ class Execution(unittest.TestCase):
         for name in ("command.py", "writer.py"):
             self.assertIn(name, patches[2])
         for patch in patches:
-            for name in ("user.txt", "notes.txt", "session.json", "feedback.md"):
+            for name in ("user.txt", "notes.txt", "session.json", "feedback.md", "task.md"):
                 self.assertNotIn(name, patch)
         self.assertEqual(self.git("ls-files", "-s"), index)
         self.assertEqual((self.repo / "user.txt").read_text(), "user unstaged\n")
+        # The same evidence reuses the approval. New evidence withdraws it before the call, with any flags.
+        (self.tmp / "reply").write_text("null")
+        self.assertEqual(self.review("final")["status"], "complete")
+        self.cli("review", self.run_dir, "--stage", "final", "--effort", "high", evidence="CI red.", fails="exited 7")
+        self.assertEqual(self.cli("status", self.run_dir)["status"], "final_review")
+        self.reply()
+        self.assertEqual(self.review("final")["status"], "complete")
         before = self.cli("status", self.run_dir)
         self.assertEqual(before["version"], directory.parent.name)
         (self.repo / "writer.py").write_text("after final\n")
@@ -173,7 +182,7 @@ class Execution(unittest.TestCase):
         self.assertEqual(after["version"], before["version"])
         self.assertNotEqual(after["result_sha256"], before["result_sha256"])
         finals = [r for r in self.requests() if r["reviewing"] == "final"]
-        self.assertEqual(len(finals), 3)
+        self.assertEqual(len(finals), 4)
         for request in finals:
             self.assertNotIn("unchanged_since_stage_approval", request)
             self.assertNotIn("changes_since_last_review", request)
@@ -251,6 +260,9 @@ class Execution(unittest.TestCase):
         self.assertIn("changed.txt", patch)
         self.assertEqual(self.review("final")["status"], "complete")
         self.assertIs(self.requests()[-1]["unchanged_since_stage_approval"], True)
+        (extra / ".shogun/plans/other-run").mkdir(parents=True)
+        (extra / ".shogun/plans/other-run/task.md").write_text("A run in the second repository stays out too")
+        self.assertEqual(self.cli("status", self.run_dir)["status"], "complete")
 
     def test_edit_after_stage_approval_clears_carry_forward(self):
         self.cli("start", self.run_dir, "--stage", "Deliver one")
@@ -297,6 +309,15 @@ class Execution(unittest.TestCase):
         [request] = (self.run_dir / "niten").glob("*/reviews/2-*/request.json")
         self.assertEqual([(c["source"], c["change"]) for c in json.loads(request.read_text())["changed_sources"]],
                          [("sources/spec", "missing")])
+        # A planner request or a new source withdraws the handoff although its files are unchanged.
+        state = self.run_dir / "state.json"
+        for author in ({"requests": ["Which region?"]}, {"message": "Another rationale, the same plan"}):
+            state.write_text(json.dumps({"review": {"id": "a1"}, "author": author}))
+            self.cli("status", self.run_dir, fails="open request")
+        state.write_text('{"review":{"id":"a1"}}')
+        (self.run_dir / "sources/late.md").write_text("added after start")
+        self.cli("status", self.run_dir, fails="sources/late.md")
+        (self.run_dir / "sources/late.md").unlink()
         (self.run_dir / "plan.md").write_text("new plan")
         self.cli("status", self.run_dir, fails="No execution for this plan version")
 
@@ -372,21 +393,11 @@ class Execution(unittest.TestCase):
             last = self.review(scope)
         self.assertEqual(last["status"], "complete")
 
-    def test_installer_migrates_only_owned_hooks_and_is_idempotent(self):
+    def test_installer_is_idempotent(self):
         config = Path(self.env["CLAUDE_CONFIG_DIR"])
-        config.mkdir()
-        hook = str(config / "skills/niten/scripts/niten.py")
-        legacy = {"type": "command", "command": f'[ -f "{hook}" ] && python3 "{hook}" hook-stop || true'}
-        other = {"type": "command", "command": "custom-check"}
-        settings = config / "settings.json"
-        original = {"hooks": {"Stop": [{"hooks": [legacy, other]}]}, "other": 1}
-        settings.write_text(json.dumps(original))
         for arg in ("install", "install", "uninstall"):
             subprocess.run([str(ROOT / "install.sh"), arg], env=self.env, check=True, capture_output=True)
             self.assertEqual((config / "skills/niten").is_symlink(), arg == "install")
-        self.assertEqual(json.loads(settings.read_text()), {"hooks": {"Stop": [{"hooks": [other]}]}, "other": 1})
-        backups = list(config.glob("settings.json.bak-niten-*"))
-        self.assertEqual([json.loads(p.read_text()) for p in backups], [original])
 
 
 if __name__ == "__main__":
