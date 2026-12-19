@@ -162,10 +162,11 @@ class Execution(unittest.TestCase):
                 self.assertNotIn(name, patch)
         self.assertEqual(self.git("ls-files", "-s"), index)
         self.assertEqual((self.repo / "user.txt").read_text(), "user unstaged\n")
-        # The same evidence reuses the approval; new evidence for the same files reaches Astra.
-        self.reply(decision="revise")
+        # The same evidence reuses the approval. New evidence withdraws it before the call, with any flags.
+        (self.tmp / "reply").write_text("null")
         self.assertEqual(self.review("final")["status"], "complete")
-        self.assertEqual(self.cli("review", self.run_dir, "--stage", "final", evidence="CI failed.")["status"], "revise")
+        self.cli("review", self.run_dir, "--stage", "final", "--effort", "high", evidence="CI red.", fails="exited 7")
+        self.assertEqual(self.cli("status", self.run_dir)["status"], "final_review")
         self.reply()
         self.assertEqual(self.review("final")["status"], "complete")
         before = self.cli("status", self.run_dir)
@@ -181,7 +182,7 @@ class Execution(unittest.TestCase):
         self.assertEqual(after["version"], before["version"])
         self.assertNotEqual(after["result_sha256"], before["result_sha256"])
         finals = [r for r in self.requests() if r["reviewing"] == "final"]
-        self.assertEqual(len(finals), 5)
+        self.assertEqual(len(finals), 4)
         for request in finals:
             self.assertNotIn("unchanged_since_stage_approval", request)
             self.assertNotIn("changes_since_last_review", request)
@@ -259,6 +260,9 @@ class Execution(unittest.TestCase):
         self.assertIn("changed.txt", patch)
         self.assertEqual(self.review("final")["status"], "complete")
         self.assertIs(self.requests()[-1]["unchanged_since_stage_approval"], True)
+        (extra / ".shogun/plans/other-run").mkdir(parents=True)
+        (extra / ".shogun/plans/other-run/task.md").write_text("A run in the second repository stays out too")
+        self.assertEqual(self.cli("status", self.run_dir)["status"], "complete")
 
     def test_edit_after_stage_approval_clears_carry_forward(self):
         self.cli("start", self.run_dir, "--stage", "Deliver one")
@@ -307,8 +311,9 @@ class Execution(unittest.TestCase):
                          [("sources/spec", "missing")])
         # A planner request or a new source withdraws the handoff although its files are unchanged.
         state = self.run_dir / "state.json"
-        state.write_text('{"review":{"id":"a1"},"author":{"requests":["Which region?"]}}')
-        self.cli("status", self.run_dir, fails="open request")
+        for author in ({"requests": ["Which region?"]}, {"message": "Another rationale, the same plan"}):
+            state.write_text(json.dumps({"review": {"id": "a1"}, "author": author}))
+            self.cli("status", self.run_dir, fails="open request")
         state.write_text('{"review":{"id":"a1"}}')
         (self.run_dir / "sources/late.md").write_text("added after start")
         self.cli("status", self.run_dir, fails="sources/late.md")

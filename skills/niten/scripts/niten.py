@@ -119,8 +119,10 @@ def changed_sources(run, pins):
 def withdrawn(run, pins):
     """Why the handoff no longer stands although its files and review ID are unchanged, or None."""
     shogun = read(run / "state.json")
-    if shogun.get("author", {}).get("requests") or "pending_draft" in shogun:
-        return "Shogun's planner has an open request or draft."
+    author = shogun.get("author", {})
+    if (author.get("requests") or "pending_draft" in shogun  # the last clause is Shogun's own current_review
+            or author.get("message", "") != shogun.get("review", {}).get("author_message", "")):
+        return "Shogun's planner has an open request or a newer draft."
     paths = {str(p.relative_to(run)): p for p in (run / "sources").rglob("*") if not p.is_dir()}
     moved = sorted(set(paths) ^ set(pins)) or [
         k for k, p in paths.items() if str(p.resolve()) != pins[k].get("implementation_file", pins[k].get("target"))
@@ -379,12 +381,13 @@ def review(run, directory, state, scope, now, evidence, reviewer, effort, change
     if scope != current(state):
         raise ValueError(f"Next review is {current(state)}. Check status to resume.")
     proof = hashlib.sha256(evidence.encode()).hexdigest()
-    if state.get("final") == now and not (reviewer or effort):
-        if not evidence.strip() or state["last"].get("evidence", proof) == proof:
+    if state.get("final") == now:
+        if evidence.strip() and state["last"].get("evidence") != proof:
+            # New evidence for the same files: the approval waits for this review, also when the provider fails.
+            state.update(final=None, last=None)
+            save(directory / "session.json", state)
+        elif not (reviewer or effort):
             return
-        # New evidence for the same files: the approval waits for this review, also when the provider fails.
-        state.update(final=None, last=None)
-        save(directory / "session.json", state)
     if not evidence.strip():
         raise ValueError("Supply the executor's changes, checks and observations on stdin.")
     base = state["baseline"] if scope == "final" or not state["approved"] else state["approved"][-1]

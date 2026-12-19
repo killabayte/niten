@@ -27,8 +27,6 @@ def object_env(root, store):
 
 def without(entries, prefix):
     """Drop `ls-files --stage -z` rows under the folder of Shogun runs."""
-    if not prefix:
-        return entries
     return b"".join(row + b"\0" for row in entries.split(b"\0")
                     if row and not row.split(b"\t", 1)[1].startswith(prefix))
 
@@ -38,7 +36,7 @@ def snapshot(run, repos, directory):
     for number, repo in enumerate(repos):
         root = Path(repo)
         env = object_env(root, directory / f"objects-{number}")
-        excluded = os.fsencode(run.parent.relative_to(root)) + b"/" if run.is_relative_to(root) else None
+        excluded = os.fsencode(run.parent.relative_to(root)) + b"/" if run.is_relative_to(root) else b".shogun/plans/"
         # Reconstruct the staged tree in a temporary index, then overlay the worktree.
         # New files and prior user edits are part of both comparisons as applicable.
         with tempfile.TemporaryDirectory(dir=directory) as tmp:
@@ -48,10 +46,9 @@ def snapshot(run, repos, directory):
             index = git(root, "write-tree", env=env).decode().strip()
             # Excluding an ignored path makes `git add` fail, so add everything and drop the runs after.
             git(root, "add", "-A", "--", ".", env=env)
-            if excluded:
-                kept = without(git(root, "ls-files", "--stage", "-z", env=env), excluded)
-                os.unlink(env["GIT_INDEX_FILE"])
-                git(root, "update-index", "-z", "--index-info", env=env, data=kept)
+            kept = without(git(root, "ls-files", "--stage", "-z", env=env), excluded)
+            os.unlink(env["GIT_INDEX_FILE"])
+            git(root, "update-index", "-z", "--index-info", env=env, data=kept)
             work = git(root, "write-tree", env=env).decode().strip()
         head = git(root, "rev-parse", "--revs-only", "HEAD").decode().strip() or "(unborn)"
         result[repo] = {"head": head, "index": index, "work": work}
@@ -65,8 +62,9 @@ def write_patch(before, after, directory, path):
             env = object_env(root, directory / f"objects-{i}")
             new = after[repo]
             stream.write(f"\nRepository {repo}\nHEAD {old['head']} .. {new['head']}\n".encode())
-            diffs = {key: git(root, "diff", "--no-ext-diff", "--no-textconv", "--binary",
-                              old[key], new[key], env=env) for key in ("work", "index")}
+            # Trees saved by an older Niten can hold Shogun runs: no patch shows them.
+            diffs = {key: git(root, "diff", "--no-ext-diff", "--no-textconv", "--binary", old[key], new[key], "--", ".",
+                              ":(exclude,glob)**/.shogun/plans/**", env=env) for key in ("work", "index")}
             if diffs["work"] == diffs["index"]:
                 sections = [("Working and staged files (identical)", diffs["work"])]
             else:
