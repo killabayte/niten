@@ -1,6 +1,27 @@
-.PHONY: test publish-site
+FAMILY ?= ..
+
+.PHONY: install uninstall test test-family test-callers publish-site
+install:
+	@./install.sh
+
+uninstall:
+	@./install.sh uninstall
+
+# Offline suite with simulated providers. The handoff test uses the Shogun clone next to this one.
 test:
 	@python3 -m unittest discover -s tests -v
+
+# The same suite with the Shogun clone from FAMILY.
+test-family:
+	@NITEN_TEST_SHOGUN="$(abspath $(FAMILY))/shogun/.claude/skills/shogun/shogun.py" \
+	python3 -m unittest discover -s tests -v
+
+# Test Kurama with this checkout as Niten.
+test-callers:
+	@set -eu; family=$$(mktemp -d); trap 'rm -rf "$$family"' EXIT; \
+	for name in shinobi shogun kagami kurama; do ln -s "$(abspath $(FAMILY))/$$name" "$$family/$$name"; done; \
+	ln -s "$(CURDIR)" "$$family/niten"; \
+	(cd "$$family/kurama" && TEST_FAMILY="$$family" python3 -m unittest discover -s tests)
 
 # Publish just the committed static files; concurrent updates fail a normal fast-forward push.
 publish-site:

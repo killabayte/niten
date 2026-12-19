@@ -1,12 +1,12 @@
+[![Niten implementation guide](media/niten-cover.webp)](https://killabayte.github.io/niten/)
+
 # Niten
 
 Niten runs a reviewed [Shogun](https://github.com/killabayte/shogun) plan in Claude Code. Claude Opus implements each stage. Codex Astra reviews each stage and the full change.
 
-[![Two swallows fly over the mountains](site/assets/niten.webp)](https://killabayte.github.io/niten/)
+[Interactive guide](https://killabayte.github.io/niten/#walkthrough) · [Offline guide](https://github.com/killabayte/niten/archive/refs/heads/gh-pages.zip) · [Quick start](#quick-start) · [Settings](#settings) · [Skill instructions](skills/niten/SKILL.md)
 
-[Interactive guide](https://killabayte.github.io/niten/) · [Skill instructions](skills/niten/SKILL.md) · [MIT license](LICENSE)
-
-## Run it
+## Quick start
 
 You need Python 3.9 or later, Git and the [Shogun skill](https://github.com/killabayte/shogun#quick-start). Sign in to Claude Code and the Codex CLI with access to your chosen models.
 
@@ -35,7 +35,7 @@ In the same conversation, ask Claude to **“Implement this Shogun plan with Ast
 1. Niten checks that Shogun reports `reviewed`. A private Git snapshot records your existing edits and staged changes.
 2. Opus implements one stage. Astra checks the changes since the last approval and the test results against the stage requirements.
 3. If Astra requests a fix, Opus revises the stage. On a repair round, Astra starts from what changed since her last review. The next stage starts after Astra approves the current one, or after you accept it when Niten asks.
-4. Astra checks the full change against the plan, using the first snapshot. If Opus makes a fix, Astra repeats the final review. The work is complete when Astra approves it, or when you accept it when Niten asks.
+4. Astra checks the full change against the plan, using the first snapshot of this plan version. If Opus makes a fix or brings new check results for the same files, Astra repeats the final review. The work is complete when Astra approves it, or when you accept it when Niten asks.
 
 Name all target repositories at the start. Include any submodule you plan to change. For work outside Git, supply command results or other evidence.
 
@@ -61,7 +61,7 @@ Niten keeps your Git index and commit history intact.
 
 While Astra reviews, you can ask Claude for her progress: elapsed time, actions taken and time since her last event. Each review keeps a `progress.jsonl` with event types and times only, never commands or text. If Codex fails, Niten shows the reason Codex gave. Its finish line also keeps the tokens Codex reported. `niten.py stats RUN` sums completed reviews per stage across plan versions: calls, time, actions and tokens (`--json` for figures). A counter that was not recorded shows `n/a`.
 
-If implementation files change during a review, Astra must review the changes again. Return to Shogun if the plan or evidence in the run changes. If a registered source outside your repositories changes, Niten reports it and continues. Niten keeps a separate record for each approved plan revision.
+If implementation files change during a review, Astra must review the changes again. Return to Shogun if the plan or evidence in the run changes, or if its planner has an open request. If a registered source outside your repositories changes, Niten reports it and continues. Niten keeps a separate record for each approved plan revision.
 
 For callers, `python3 skills/niten/scripts/niten.py` accepts `start RUN --repo ROOT --stage TITLE --reviewer MODEL --effort LEVEL` (repeat repositories and stages in order), `review RUN --stage NUMBER|final` with evidence on stdin, `status RUN` and `stats RUN --json`. Each prints JSON. A `complete` reply includes the plan `version` and the final snapshot’s `result_sha256`. Compare both with Kagami before recovering a saved verdict. Check `changed_sources` separately.
 
@@ -74,9 +74,7 @@ For callers, `python3 skills/niten/scripts/niten.py` accepts `start RUN --repo R
 | Shogun helper | Claude Code's skills directory | Set `NITEN_SHOGUN` to the path of `shogun.py`. |
 | Codex CLI | `codex` on `PATH` | Set `NITEN_CODEX` to the executable path. |
 
-The installer links the skill into `~/.claude/skills` or `$CLAUDE_CONFIG_DIR/skills`.
-
-Before an upgrade, finish old Niten runs. The installer saves a backup before it removes old Niten hooks. It keeps existing logs. To remove the skill link, run `./install.sh uninstall`.
+The installer links the skill into `~/.claude/skills` or `$CLAUDE_CONFIG_DIR/skills`. To remove the link, run `./install.sh uninstall`.
 
 ## The family
 
@@ -92,6 +90,9 @@ Before an upgrade, finish old Niten runs. The installer saves a backup before it
 
 ## Development
 
-To run the tests, use `python3 -m unittest discover -s tests -v`. To improve the skill from real runs, open Claude Code in this clone and say "run the Niten improvement cycle"; the models follow [improve/README.md](improve/README.md). The tests use temporary repositories and simulated model responses. For the Shogun integration test, set `NITEN_TEST_SHOGUN` to the installed `shogun.py`.
+- Run `make test` for the offline suite with temporary repositories and simulated model responses. Its Shogun handoff test uses the Shogun clone next to this one, or the `shogun.py` that `NITEN_TEST_SHOGUN` names. Run `make test-family` to name the folder of clones (`FAMILY=/path`), and `make test-callers` to run Kurama’s suite against this checkout. None of them needs model credits.
+- Read the [skill instructions](skills/niten/SKILL.md) or the [Python helper](skills/niten/scripts/niten.py).
+- To improve the skill from real runs, open Claude Code in this clone and say "run the Niten improvement cycle". The models follow [improve/README.md](improve/README.md).
+- To preview the guide, run `python3 -m http.server 8000 --directory site` and open `http://localhost:8000/`. To publish the committed guide, run `make publish-site`. This updates `gh-pages`.
 
-The [guide](site/) uses static files. To preview it, run `python3 -m http.server --directory site`. To publish the reviewed guide, run `git subtree push --prefix=site origin gh-pages`.
+[MIT license](LICENSE) · Font licenses for [DM Sans](site/assets/fonts/dm-sans-LICENSE.txt) and [Instrument Serif](site/assets/fonts/instrument-serif-LICENSE.txt)
