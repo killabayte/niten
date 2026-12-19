@@ -434,7 +434,7 @@ def review(run, directory, state, scope, now, evidence, reviewer, effort, change
         finally:
             mark(out, type="attempt.finished", exit=code, answered=answered, **tokens)
     if (binding(run) != state["binding"] or withdrawn(run, state["sources"])
-            or snapshot(run, state["repos"], directory) != now):
+            or snapshot(state["repos"], directory) != now):
         raise ValueError("The plan, evidence or repository changed during review. Check the current version again.")
     state["reviewer"], state["effort"] = reviewer, effort
     state["open"] = ledger
@@ -529,12 +529,12 @@ def execute(args):
                 raise ValueError("Give each plan stage a distinct, nonempty description.")
             state = {"binding": handoff, "stages": stages, "repos": repos, "approved": [], "history": [],
                      "open": {}, "reviewer": args.reviewer, "effort": args.effort, "sources": sources,
-                     "baseline": snapshot(run, repos, directory)}
+                     "baseline": snapshot(repos, directory)}
             if sources != source_evidence(run, repos) or handoff != binding(run):
                 raise ValueError("The handoff changed during startup. Check Shogun and retry.")
             save(state_file, state)
         changes = changed_sources(run, state["sources"])
-        now = snapshot(run, state["repos"], directory)
+        now = snapshot(state["repos"], directory)
         if args.command == "review":
             review(run, directory, state, args.stage, now, sys.stdin.read(), args.reviewer, args.effort, changes)
         elif args.command == "accept":
