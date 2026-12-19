@@ -417,9 +417,11 @@ def review(run, directory, state, scope, now, evidence, reviewer, effort, change
     reviewer, effort = reviewer or state["reviewer"], effort or state["effort"]
     packet["reviewer"], packet["effort"] = reviewer, effort
     save(attempt / "request.json", packet)
-    argv = [os.getenv("NITEN_CODEX", "codex"), "exec", "--skip-git-repo-check", "--json", "--model", reviewer,
-            "-c", "model_reasoning_effort=" + json.dumps(effort), "--output-schema", str(SCHEMA),
-            "-o", str(output), "-"]
+    # No app of the Codex account and no agent tool; `multi_agent_v2` would override `agents.enabled`.
+    argv = [os.getenv("NITEN_CODEX", "codex"), "--disable", "multi_agent_v2", "--disable", "apps", "exec",
+            "--skip-git-repo-check", "--json", "--model", reviewer,
+            "-c", "model_reasoning_effort=" + json.dumps(effort), "-c", "agents.enabled=false",
+            "--output-schema", str(SCHEMA), "-o", str(output), "-"]
     code, answered, tokens = None, False, dict.fromkeys(TOKEN_KEYS)
     with (attempt / "progress.jsonl").open("w", encoding="utf-8") as out:
         mark(out, type="attempt.started", call=call)

@@ -8,7 +8,7 @@ Niten runs a reviewed [Shogun](https://github.com/killabayte/shogun) plan in Cla
 
 ## Quick start
 
-You need Python 3.9 or later, Git and the [Shogun skill](https://github.com/killabayte/shogun#quick-start). Sign in to Claude Code and the Codex CLI with access to your chosen models.
+You need Python 3.9 or later, Git and the [Shogun skill](https://github.com/killabayte/shogun#quick-start). Sign in to Claude Code and the Codex CLI 0.145 or later with access to your chosen models.
 
 ```sh
 git clone https://github.com/killabayte/niten.git
@@ -73,6 +73,8 @@ For callers, `python3 skills/niten/scripts/niten.py` accepts `start RUN --repo R
 | Reviewer | Codex Astra 6.3, `xhigh` | Name the model in your request or set `NITEN_REVIEW_MODEL` and `NITEN_REVIEW_EFFORT`. |
 | Shogun helper | Claude Code's skills directory | Set `NITEN_SHOGUN` to the path of `shogun.py`. |
 | Codex CLI | `codex` on `PATH` | Set `NITEN_CODEX` to the executable path. |
+
+The reviewer's Codex call turns delegation and the apps of your Codex account off. MCP tools configured in Codex stay available and keep their own permissions.
 
 The installer links the skill into `~/.claude/skills` or `$CLAUDE_CONFIG_DIR/skills`. To remove the link, run `./install.sh uninstall`. Before an upgrade, finish old Niten runs.
 

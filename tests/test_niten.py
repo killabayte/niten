@@ -246,7 +246,11 @@ class Execution(unittest.TestCase):
         mutate.unlink()
         self.assertEqual(self.cli("status", self.run_dir)["approved"], 0)
         self.assertEqual(self.review("1", "--reviewer", "other", "--effort", "high")["reviewer"], "other")
-        self.assertIn("other", json.loads((self.tmp / "argv").read_text()))
+        argv = json.loads((self.tmp / "argv").read_text())
+        self.assertIn("other", argv)
+        self.assertEqual(argv[:argv.index("exec")], ["--disable", "multi_agent_v2", "--disable", "apps"])
+        self.assertEqual(argv[argv.index("agents.enabled=false") - 1], "-c")
+        self.assertNotIn("--ignore-user-config", argv)
 
     def test_multiple_repositories_including_an_unborn_branch(self):
         extra = self.tmp / "new repo"
