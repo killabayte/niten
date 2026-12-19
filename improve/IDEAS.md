@@ -81,12 +81,12 @@ Two independent reviews (Fable 5.2 and Astra 6.2, 2026-12-06) produced N1 to N10
 - open: drop the examples from the severity rule (`niten.py:39-40`): in a user's project, concurrent runs can be the intended use. Prove it with a seeded case whose plan delivers a concurrent worker.
 - open: repair a verdict that cannot be applied in the same Codex session (`codex exec resume`), instead of losing the review to a mistyped finding ID.
 - open: `progress` cannot tell a running review from an interrupted one; a probe of the run lock would.
-- open: every `status`, `review` and `accept` hashes the whole tree; seed the temporary index from the real one for large repositories.
+- done (seeded-index follow-up): every `status`, `review` and `accept` hashed the whole tree. The worktree overlay now starts from a copy of the user's index, so Git hashes only the files that look changed, as `git add -A` does. The copy loses `assume-unchanged` and `skip-worktree`: with them a changed file kept its staged content. The staged tree is built as before. A file that Git counts as unchanged now keeps its staged content when a new attribute would convert it; the snapshot then equals what `git add -A` commits. Next check: time `status` in a real delivery on a large repository.
 - open: pre-approve the helper with `allowed-tools` in the skill's frontmatter.
 - open: record declined backlog proposals, so that a cycle can count proposals that were noise.
 - open: a plain message when `codex` is not installed.
 - open: a live session on the candidate with `claude --plugin-dir ../niten-cycle-N`. Not tried.
-- watch: `TOOL_ITEMS` is copied from Shogun and pinned to Codex 0.167.0 (`niten.py:21-22`).
+- done (seeded-index follow-up): `TOOL_ITEMS` is checked against Codex 0.179.0, as in Shogun. `tool_call` stays out, because the commands of an `exec` cell are counted already.
 - watch: `--bare` may become the default for `claude -p`.
 - done (release 1.0.0): the hook migration is gone from `install.sh`.
 

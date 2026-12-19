@@ -23,6 +23,7 @@ prompt = sys.stdin.read()
 def emit(event):
     print(json.dumps(event), flush=True)
 emit({"type": "item.completed", "item": {"type": "command_execution", "command": "cat SECRET-COMMAND"}})
+emit({"type": "item.completed", "item": {"type": "tool_call", "tool": "exec"}})  # wraps the command; not counted
 if (fixture / "probe").exists():
     probe, kept, deadline = json.loads((fixture / "probe").read_text()), [], time.time() + 10
     try:
@@ -331,6 +332,18 @@ class Execution(unittest.TestCase):
         self.assertIn("writer.py", patch)
         self.assertNotIn("feedback.md", patch)
         self.assertNotIn("run marker", patch)
+
+    def test_files_that_git_was_told_to_skip_are_reviewed(self):
+        for flag in ("assume-unchanged", "skip-worktree"):
+            (self.repo / flag).write_text("before\n")
+            self.git("add", flag)
+            self.git("update-index", "--" + flag, flag)
+        self.start()
+        for flag in ("assume-unchanged", "skip-worktree"):
+            (self.repo / flag).write_text("after\n")
+        self.review("1")
+        patch = next((self.run_dir / "niten").glob("*/reviews/1-*/changes.patch")).read_text()
+        self.assertEqual(patch.count("+after"), 2)
 
     def test_review_progress_and_failure_reason(self):
         self.start()
