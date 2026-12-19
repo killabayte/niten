@@ -74,7 +74,7 @@ For callers, `python3 skills/niten/scripts/niten.py` accepts `start RUN --repo R
 | Shogun helper | Claude Code's skills directory | Set `NITEN_SHOGUN` to the path of `shogun.py`. |
 | Codex CLI | `codex` on `PATH` | Set `NITEN_CODEX` to the executable path. |
 
-The installer links the skill into `~/.claude/skills` or `$CLAUDE_CONFIG_DIR/skills`. To remove the link, run `./install.sh uninstall`.
+The installer links the skill into `~/.claude/skills` or `$CLAUDE_CONFIG_DIR/skills`. To remove the link, run `./install.sh uninstall`. Before an upgrade, finish old Niten runs.
 
 ## The family
 
