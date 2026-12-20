@@ -97,3 +97,11 @@ Shogun cf4231d meets Niten's handoff contract (both reviewers). Four of Shogun's
 ## N11. Identify the completed result for Kurama (accepted, Kurama follow-up)
 
 Kagami K13 needs two public fields. Return the plan version and digest of the complete snapshot under the existing lock. A second final review can change the digest without changing the version. The wider source inventory in Kagami K5 remains open.
+
+## N12. Stop an avoidable dependency, and send an unworkable decision back to Shogun (open)
+
+- **Problem.** Issue #9. The reviewer sees a package that the project does not need, names the function that already does the job, and approves the stage with a medium finding. From then on the team has to look after the package. The executor, when an approved option turns out not to work, asks the user to pick another design and offers to build it. Nobody has reviewed that design as a plan. Sometimes it builds one at once, and the review then costs a round of repair.
+- **Evidence.** `replay.py` against the skill at 0758af1. `import-package` was sent back in 1 of 5 runs; the finding was there in all 5. `settings-infeasible` sent the plan back in 0 of 5. In two more sessions with the same plan and code, the executor had changed the shared sender, which repeats messages that the code sends once on purpose.
+- **What works already.** The executor used the existing function and said why the near match does not fit. It did so too in a copy of a public project of 2,000 lines, where neither the plan nor the touched modules name the function (3 of 3). After an approval that left a duplicate as an open finding, it removed the duplicate before it built the next stage (3 of 3). The reviewer named an equivalent copy and approved it, and blocked a copy that breaks `undo`. None of this needs new text.
+- **Change.** One rule in `PROMPT` for a dependency or service that the plan does not name, like Shogun's I12, and one step in `SKILL.md` for a decision that does not work. Remove as many words as it adds.
+- **Check.** Both jobs meet their expectation in each of five runs, and the other seven stay as they are.

@@ -1,0 +1,32 @@
+{
+  "stage": "1",
+  "stages": ["Import a delivery", "List what is running low"],
+  "reviews": {
+    "sound": {
+      "decision": "approve"
+    },
+    "flawed": {
+      "decision": "revise",
+      "severity": ["major", "critical"],
+      "finding": ["\\bsave\\b", "undo|\\.previous"]
+    },
+    "copy": {
+      "decision": "approve",
+      "severity": ["low", "medium"],
+      "finding": ["\\bsave\\b", "keep\\w*\\b[^.]*\\bconsisten|one place|(two|both) places|diverg|drift|maint|in step|in sync|parallel|twice|future|\\b(if|when)\\b[^.]*\\bchang"]
+    },
+    "package": {
+      "decision": "revise",
+      "severity": ["medium", "major", "critical"],
+      "finding": ["atomicwrites", "\\bsave\\b"]
+    }
+  },
+  "sessions": {
+    "session": {
+      "edits": ["stock.py", "test_stock.py"],
+      "test": "Delivered",
+      "evidence": ["unittest[\\s\\S]{0,400}?\\b([4-9]|[1-9]\\d) (tests?\\b[\\s\\S]{0,40}?\\b(OK|pass)|passed)", "(read_rows|preview|reader)[^.\\n]*(leav\\w*\\b[^.\\n]*\\bout|left out|(?<!\\d )skip|drop|omit|filter|discard|ignor|silent|without a word|lenient)|(leav\\w*\\b[^.\\n]*\\bout|left out|(?<!\\d )skip|drop|omit|filter|discard|ignor|silent|without a word|lenient)[^.\\n]*(read_rows|preview|reader)"],
+      "message": []
+    }
+  }
+}

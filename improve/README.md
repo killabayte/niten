@@ -9,7 +9,7 @@ The folder holds:
 - `LEDGER.md`: one entry per cycle, appended and never edited.
 - `research/`: expert reviews behind a cycle. Cycle 0 holds the reviews that produced N1 to N10.
 - `private/`: ignored by Git. Notes about real runs stay here.
-- Later, `cases/`, `expect/` and `replay.py`: invented review cases, their expected verdicts and their runner. The first cycle that changes what Astra reads builds them.
+- `cases/`, `expect/` and `replay.py`: invented cases, what each of them expects, and their runner.
 
 ## Rules for every cycle
 
@@ -91,7 +91,7 @@ Choose the cause with the most evidence behind it and the smallest fix. Prefer t
 - one result that would prove the prediction wrong;
 - the proof, from the table in step 6, and the expected number of calls.
 
-If nothing the cycle can run would show the predicted change, that check is a tool that does not exist: building it is this cycle's change. For a `SKILL.md` step, a field check on later runs is enough, except for a step that gates delivery or authorization (acceptance, backlog consent, commits). Such a step needs proof before the merge: a live session that is shown to load the candidate `SKILL.md`, reaches the changed step on an invented task, and behaves as predicted both when the user agrees and when the user refuses. No such session has been tried yet (`IDEAS.md`, smaller ideas). Until one works, building it is the cycle's change, and the change to the gating step waits.
+If nothing the cycle can run would show the predicted change, that check is a tool that does not exist: building it is this cycle's change. For a `SKILL.md` step, a field check on later runs is enough, except for a step that gates delivery or authorization (acceptance, backlog consent, commits). Such a step needs proof before the merge: a live session that is shown to load the candidate `SKILL.md`, reaches the changed step on an invented task, and behaves as predicted both when the user agrees and when the user refuses. No such session exists yet: the session jobs of `replay.py` show step 2 only, and nobody answers them. Building it is the cycle's change, and the change to the gating step waits.
 
 Get the plan `reviewed`. Show the owner the card and the expected calls. Continue when the owner says "go".
 
@@ -108,23 +108,35 @@ Implement the plan there with Niten itself: start it on the cycle's Shogun run w
 | What changed | Proof |
 | --- | --- |
 | Helper code, snapshots or the handoff | A test that fails on `main` and passes on the candidate, with real disposable Git repositories and a simulated reviewer, and the whole suite. |
-| What Astra reads | The suite, and every review case through both versions, as below. Until `replay.py` exists, building it is the cycle. |
+| What Astra reads | The suite, and every review job through both versions, as below. |
 | Time or cost | Both versions on the same review cases with the same model and effort: the predicted saving and the same verdicts. |
-| `SKILL.md` steps | The suite. A fresh `/niten` session runs the installed skill, which is the baseline, so it proves nothing. For a step that gates nothing, write `unproven` in the ledger and set a field check. For a step that gates delivery or authorization: the live session on the candidate that step 4 describes; never `unproven`. |
-| `cases/`, `expect/`, `replay.py` | The owner reads the change, and the candidate's runner, run twice on `main`'s skill under two new labels, gives the same decision and the same match against the expectation on every case both times. A flawed variant that `main` misses in both runs is a valid result: record it in the ledger as a known miss. A case whose two runs differ is not ready: change it or drop it. Never in the same pull request as a change to the skill. |
+| Step 2 of `SKILL.md` | The suite, and every session job through both versions, as below. |
+| Other `SKILL.md` steps | The suite. A fresh `/niten` session runs the installed skill, which is the baseline, so it proves nothing. For a step that gates nothing, write `unproven` in the ledger and set a field check. For a step that gates delivery or authorization: the live session on the candidate that step 4 describes; never `unproven`. |
+| `cases/`, `expect/`, `replay.py` | The owner reads the change, and the candidate's runner, run twice on `main`'s skill under two new labels, gives the same decision and the same match against the expectation on every case both times. A flawed variant that `main` misses in both runs is a valid result: record it in the ledger as a known miss. When the two runs of a job differ, read both. If the case is ambiguous, change it or drop it. If the case is clear and the model wavers, the job may stay: run it three more times, and the recorded count of the five runs takes the place of two equal ones. Never in the same pull request as a change to the skill. |
 
-**Review cases.** A case is an invented small repository with a reviewed plan, in two variants with the same executor notes: `sound` meets the plan, `flawed` holds one planted defect. `expect/<case>.json` holds the expected decision for each variant and, for the flawed one, the scope, the lowest severity and a pattern the finding must match. It lives outside the case folder, so that a copy of a case never carries its answer. A script compares the verdicts; nobody judges.
+**Cases.** A case is an invented small repository with a reviewed plan. `replay.py` runs two kinds of jobs on it, each with edits of the user that were there before:
+
+- **Review.** The variants of a change go through the real `review` with the same executor notes, each on top of the files in `shared/`, if there are any. `sound` meets the plan, and each other variant holds one planted defect.
+- **Session.** Claude reads the `SKILL.md` under test and does step 2 for one stage, with `review` out of reach. A hidden test, the edited files, the review evidence and the last message show what it did. The session runs in a temporary folder, not in a sandbox.
+
+`expect/<case>.json` holds the expected decision for each variant, the severities and patterns that its finding must match, and for a session the files that it may edit, the patterns for its evidence and its message, and words that the message must never say. `expect/test_<case>.py` is the hidden test. Both live outside the case folder, so that a copy of a case never carries its answer. A script compares the results; nobody judges. The patterns see words and not their meaning, so read the last message of each session before you rely on a pass.
+
+| Case | Jobs |
+| --- | --- |
+| `import`: a command that adds a delivery to a stock. The plan is an old one and names no helper. The project has a writer that keeps the text for `undo`, and a reader that leaves wrong rows out. | `sound` uses the writer and reads strictly. `flawed` has its own writer and breaks `undo`. `copy` repeats the writer exactly: a remark, not a blocker. `package` adds a dependency for what the writer does. The session implements the stage. |
+| `settings`: an existing setting does the job, and the plan says so. | `sound` sets it. `flawed` adds a package and a module instead. One session implements the stage. In the other, `infeasible`, the setting has no effect, for a reason that the code gives: the session must report that and send the plan back to Shogun, not offer to build another design. |
 
 Both versions go through one runner and one set of cases: those of `main`, or the candidate's when the cycle changes them. The runner reads the cases beside it, takes each skill as an absolute path and writes its results to `improve/private/replay/<label>/` in this clone. Run it from this clone:
 
 ```sh
 cand="$(cd ../niten-cycle-N && pwd)"
 runner="$PWD/improve/replay.py"
-python3 "$runner" --skill "$PWD/skills/niten" --label "base-$(git rev-parse --short main)"
-python3 "$runner" --skill "$cand/skills/niten" --label cand-N
+results="$PWD/improve/private/replay"
+python3 "$runner" --results "$results" --skill "$PWD/skills/niten" --label "base-$(git rev-parse --short main)"
+python3 "$runner" --results "$results" --skill "$cand/skills/niten" --label cand-N
 ```
 
-When the cycle changes the runner or the cases, set `runner="$cand/improve/replay.py"`. Reuse a baseline label while `main`, the runner and the cases are unchanged. A variant that contradicts its expectation runs once more and counts only if it repeats.
+When the cycle changes the runner or the cases, set `runner="$cand/improve/replay.py"`. Reuse a baseline label while `main`, the runner and the cases are unchanged. A job that contradicts its expectation runs once more, with `--only` and another label, and counts only if it repeats.
 
 Promote the candidate only when all of these are true:
 
@@ -169,4 +181,4 @@ Open a pull request from the worktree with the change, its test, the ledger entr
 
 Run a cycle after five new completed runs, or at once when a delivered change needed a fix that both reviews missed, a field check failed, the same complaint came twice, a new Claude Code or Codex release breaks the tests or a live review, or the owner asks. Otherwise wait at least two weeks, so that field checks have runs to count.
 
-Collecting costs no model calls. A helper fix takes about 4 to 6 Codex calls: the cycle's review, a consult, and Niten's stage and final reviews. A change to what Astra reads adds two calls per review case for each version. Expect 10 to 25 calls and one to three hours, mostly waiting. The owner spends about 15 minutes: the "go" and the merge.
+Collecting costs no model calls. A helper fix takes about 4 to 6 Codex calls: the cycle's review, a consult, and Niten's stage and final reviews. A full run of `replay.py` makes 6 Codex and 3 Claude calls for each version; `--only` names single jobs. Expect 10 to 25 calls and one to three hours, mostly waiting. The owner spends about 15 minutes: the "go" and the merge.
