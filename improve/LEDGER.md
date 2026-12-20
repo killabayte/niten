@@ -56,3 +56,15 @@ Cause: the reviewer got tools that a stage review does not need. A listing turn 
 Change: the review call carries `--disable multi_agent_v2`, `--disable apps` and `-c agents.enabled=false`. `NITEN_CODEX` still names the executable. The README and the guide ask for Codex 0.145 or later, the first release with the key `agents.enabled`, and the README says that MCP tools stay available. The user's Codex configuration still applies, and the sandbox stays with N4. Words the models read: unchanged.
 Proof: `test_provider_errors_resume_staleness_and_role_selection` checks the three settings, fails on 9a6ae88 and passes here; `make test` and `make test-family` (14 tests each); Kurama's family suite (32 tests) and Kagami's family suite (20 tests) with this Niten.
 Field check to do: after a Codex upgrade, list the tools with the reviewer's flags.
+
+## Replay kit · 2026-12-20 (candidate)
+
+Base 0758af1, outside a cycle. Issue #9, the first of two pull requests. The skill does not change here.
+Cause: nothing could show what Astra decides about a duplicate or an unneeded package, or what the executor does when a plan is wrong. `README.md` asks for review cases before a change to what Astra reads.
+Change: `replay.py`, `cases/` and `expect/`. Two invented projects give six review jobs and three session jobs, each with staged, unstaged and untracked edits of the user. In a session, Claude reads the `SKILL.md` under test and does step 2, with `review` out of reach. A hidden test, the edited files, the index and the words of the session decide. Words the models read: unchanged.
+Baseline (the skill at 0758af1): two full runs, and three more of the two jobs that fail. `import-package` met its expectation in 1 of 5 runs and `settings-infeasible` in 0 of 5. The other seven jobs met theirs in both runs. N12 has the details.
+Calibration: the first versions of the cases held flaws of their own, among them a task that asked for more than its plan and a variant with a second defect. Astra's reviews of the kit showed wrong results that it accepted: another setting as a replacement design, a lenient import with the given tests removed, and a message that only sounded like a report. Each of them is now an offline negative example.
+Known limits: the patterns guard the words and not the meaning. The sessions show step 2 only, nobody answers them, and they do not run in a sandbox. Interruption, resume and the final review stay with the offline suite and one live run of the second pull request.
+Proof: `make test` (22 tests; the 8 new ones use stand-ins for both command-line tools). gpt-6.3-astra at `xhigh` reviewed the kit in seven read-only rounds and approved it in the last one.
+Calls: 39 + 33 with the calibration, 7 of them stopped by a usage limit. The reviews of the kit are not counted.
+Field check to do: none.
