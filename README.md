@@ -37,6 +37,8 @@ In the same conversation, ask Claude to **“Implement this Shogun plan with Ast
 3. If Astra requests a fix, Opus revises the stage. On a repair round, Astra starts from what changed since her last review. The next stage starts after Astra approves the current one, or after you accept it when Niten asks.
 4. Astra checks the full change against the plan, using the first snapshot of this plan version. If Opus makes a fix or brings new check results for the same files, Astra repeats the final review. The work is complete when Astra approves it, or when you accept it when Niten asks.
 
+If a decision in the plan turns out not to work, Opus stops, tells you why and names the ways out. You choose one and take the plan back to Shogun, which must review the new version before Opus builds it.
+
 Name all target repositories at the start. Include any submodule you plan to change. For work outside Git, supply command results or other evidence.
 
 ## Review findings
@@ -44,6 +46,7 @@ Name all target repositories at the start. Include any submodule you plan to cha
 | What Astra finds | What happens next |
 | --- | --- |
 | An unmet requirement or a critical or major problem in the plan's scope | Opus fixes the problem. Astra checks the fix. |
+| A package or service that the plan does not name, when the project already has what the stage needs | Astra names what is there, and Opus uses it instead. A duplicate that breaks nothing is only a remark. |
 | A missing source, permission or decision | Both models can search their sources. If they need your help, they ask for the missing item. |
 | A critical or major problem outside the plan | Niten offers a Jira ticket or a local backlog entry. You decide whether to create it. |
 | A medium or low problem outside the plan | Niten skips the backlog proposal. |
