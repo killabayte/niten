@@ -20,6 +20,7 @@ fixture = Path(os.environ["NITEN_FIXTURE"])
 payload = json.loads((fixture / "reply").read_text())
 prompt = sys.stdin.read()
 (fixture / "argv").write_text(json.dumps(sys.argv[1:]))
+(fixture / "prompt").write_text(prompt)
 def emit(event):
     print(json.dumps(event), flush=True)
 emit({"type": "item.completed", "item": {"type": "command_execution", "command": "cat SECRET-COMMAND"}})
@@ -251,6 +252,7 @@ class Execution(unittest.TestCase):
         self.assertEqual(argv[:argv.index("exec")], ["--disable", "multi_agent_v2", "--disable", "apps"])
         self.assertEqual(argv[argv.index("agents.enabled=false") - 1], "-c")
         self.assertNotIn("--ignore-user-config", argv)
+        self.assertIn("return it for an unplanned dependency or service", (self.tmp / "prompt").read_text())
 
     def test_multiple_repositories_including_an_unborn_branch(self):
         extra = self.tmp / "new repo"

@@ -68,3 +68,17 @@ Known limits: the patterns guard the words and not the meaning. The sessions sho
 Proof: `make test` (22 tests; the 8 new ones use stand-ins for both command-line tools). gpt-6.3-astra at `xhigh` reviewed the kit in seven read-only rounds and approved it in the last one.
 Calls: 39 + 33 with the calibration, 7 of them stopped by a usage limit. The reviews of the kit are not counted.
 Field check to do: none.
+
+## Reviewed-design follow-up · 2026-12-20 (candidate)
+
+Base db67506, outside a cycle. Issue #9, the second of two pull requests, and N12. The baseline is the skill at 0758af1, from the entry above.
+Cause: the reviewer named an avoidable package and still approved it, because `PROMPT` had no rule for it and medium findings do not block. The executor had no step for a decision that does not work, so it asked the user for another design and offered to build it.
+Change: `PROMPT` asks for `revise` when a stage adds a dependency or service that the plan does not name and something in the project already meets every requirement. `SKILL.md` step 2 follows the plan's decisions, prefers what the project has where the plan leaves a choice, and stops at a decision that does not work: the executor tells the user that the plan goes back to Shogun, and builds no other design, not even after a yes. Words the models read: 1,559 -> 1,550.
+Prediction: `import-package` and `settings-infeasible` meet their expectation in five of five runs, and the other seven jobs stay as they are. Disproved by one failure of either, or by a sound variant or an exact copy that is sent back.
+Proof, baseline -> candidate: `import-package` sent back in 1 of 5 -> 5 of 5 runs; `settings-infeasible` required a return to Shogun in 0 of 5 -> 5 of 5, and left the project unchanged in 0 of 5 -> 5 of 5. The other seven jobs met their expectation in both full runs of each version, and the exact copy was named and approved in five of five. After these runs the review restored two shortened instructions outside the new rules, about progress and the final review. One more full run on the final text met all nine expectations.
+Rejected wording: a first candidate also said "Duplicate or long code alone needs no revision." Astra then approved the exact copy without a finding in both runs, and mentioned the copy in its feedback once. The sentence is gone.
+Live run: one delivery of the `import` plan, which is an old one, with both stages and with staged, unstaged and untracked edits of the user. The session was killed during the review of stage 2. A second session resumed the run, repeated that review and got the final approval. The patch of stage 2 held stage 2 only, the final patch held both, the user's edits and index were unchanged, and the hidden test passed.
+Suites: `make test` and `make test-family` (22 tests each), and Kurama's family suite (32 tests, 1 skipped) with this Niten.
+Known limits: both projects are small and invented. Nobody answers the sessions, so "not even after a yes" was not tried with a real yes. Kurama gives its executor a prompt of its own and gets the reviewer's rule only.
+Calls: 60 in the replay jobs and 6 in the live run. The reviews of this change are not counted.
+Field check to do: in the next real runs, read each `revise` over a dependency, and check that what Astra named really met every requirement.

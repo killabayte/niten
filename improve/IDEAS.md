@@ -98,7 +98,7 @@ Shogun cf4231d meets Niten's handoff contract (both reviewers). Four of Shogun's
 
 Kagami K13 needs two public fields. Return the plan version and digest of the complete snapshot under the existing lock. A second final review can change the digest without changing the version. The wider source inventory in Kagami K5 remains open.
 
-## N12. Stop an avoidable dependency, and send an unworkable decision back to Shogun (open)
+## N12. Stop an avoidable dependency, and send an unworkable decision back to Shogun (accepted, reviewed-design follow-up)
 
 - **Problem.** Issue #9. The reviewer sees a package that the project does not need, names the function that already does the job, and approves the stage with a medium finding. From then on the team has to look after the package. The executor, when an approved option turns out not to work, asks the user to pick another design and offers to build it. Nobody has reviewed that design as a plan. Sometimes it builds one at once, and the review then costs a round of repair.
 - **Evidence.** `replay.py` against the skill at 0758af1. `import-package` was sent back in 1 of 5 runs; the finding was there in all 5. `settings-infeasible` sent the plan back in 0 of 5. In two more sessions with the same plan and code, the executor had changed the shared sender, which repeats messages that the code sends once on purpose.
