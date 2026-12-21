@@ -35,7 +35,8 @@ every requirement, including error handling and compatibility; name it and the b
 In-plan critical and major findings require fixes. Classify genuinely independent discoveries
 as outside_plan. Only critical or major outside-plan work is a backlog candidate and it does
 not block approval. A dependency needed to fulfill the plan is in_plan. Use stable IDs.
-Explicitly resolve earlier findings by id with reasons.
+Resolve only IDs in open_findings, each with a reason. For empty open_findings, return resolved: [].
+previous_reviews is history.
 Rate a finding critical or major only when it would break the intended use of what the plan
 delivers, or mislead the user. Unlikely misuse that the plan's non-goals leave out is low at
 most, for example hand-edited internal files, concurrent runs or edits during a run.
@@ -49,9 +50,9 @@ execution none of these cover, return needs_input naming the command and the res
 When the packet names changes_since_last_review, it holds what changed since you last reviewed
 this stage. Start from it and the open findings, and use the cumulative patch in changes for
 whole-stage judgement.
-When the packet sets unchanged_since_stage_approval, the final patch is identical to the
-one-stage patch you approved just before. Carry forward the checks you verified there and
-concentrate on end-to-end evidence and scope coverage, but still give your own whole-plan verdict.
+unchanged_since_stage_approval means the final patch matches the one-stage patch you just
+approved. Carry forward checks you verified, focus on end-to-end evidence and scope coverage, and
+give your own whole-plan verdict.
 Judge the executor's evidence-backed disagreements on their merits; they need no user decision.
 The user accepted what user_decisions lists, including the feedback each record quotes. Do not
 reopen it under another ID or in feedback. Raise a finding about a changed_sources entry only
@@ -175,25 +176,28 @@ def validate(value, schema):
     elif kind == "string" and isinstance(value, str) and value.strip() and value in schema.get("enum", [value]):
         pass
     else:
-        raise ValueError("Malformed reviewer response. The stage remains pending.")
+        raise ValueError("Malformed reviewer response: it does not fit the verdict format.")
 
 
 def apply_verdict(state, verdict):
+    """The decision and the new ledger, or an error that names the cause. All of a reply applies, or none."""
     validate(verdict, read(SCHEMA))
     ledger = dict(state["open"])
     seen = set()
     for item in verdict["resolved"] + verdict["findings"]:
         key = item["id"]
+        name = repr(key)  # the reviewer chose it: no control character, and a bounded length
+        name = name if len(name) <= 60 else name[:57] + "..."
         if key in seen:
-            raise ValueError(f"Duplicate finding ID {key}")
+            raise ValueError(f"It lists finding ID {name} twice.")
         seen.add(key)
         if "reason" in item:
             if key not in ledger:
-                raise ValueError(f"Unknown resolved finding {key}")
+                raise ValueError(f"It resolves {name}, which is not an open finding.")
             del ledger[key]
         else:
             if key in ledger and (ledger[key]["scope"], ledger[key]["severity"]) != (item["scope"], item["severity"]):
-                raise ValueError(f"Resolve {key} with evidence before reclassifying it.")
+                raise ValueError(f"It reclassifies open finding {name} without resolving it first.")
             ledger[key] = item
     decision = verdict["decision"]
     if decision == "approve" and any(f["scope"] == "in_plan" and f["severity"] in HIGH for f in ledger.values()):
@@ -431,7 +435,14 @@ def review(run, directory, state, scope, now, evidence, reviewer, effort, change
                 raise ValueError(f"Codex exited {code}: {reason}" if reason else
                                  f"Codex exited {code}. Check model access and retry this review.")
             verdict = read(output)
-            decision, ledger = apply_verdict(state, verdict)
+            try:
+                decision, ledger = apply_verdict(state, verdict)
+            except ValueError as cause:
+                # Nothing of such a reply is recorded. Its folder keeps it, with the tokens it cost.
+                raise ValueError(
+                    f"The {'final' if scope == 'final' else 'stage ' + scope} review reply was not applied. {cause} "
+                    "This attempt recorded no approval and changed no open findings. Repeat the review with the "
+                    "evidence. No implementation work needs repeating. See progress for the attempt log.") from None
             answered = True
         finally:
             mark(out, type="attempt.finished", exit=code, answered=answered, **tokens)

@@ -93,6 +93,7 @@ class Execution(unittest.TestCase):
         if fails:
             self.assertEqual(p.returncode, 2, p.stderr)
             self.assertIn(fails, p.stderr)
+            return p.stderr
         else:
             self.assertEqual(p.returncode, 0, p.stderr)
             return json.loads(p.stdout)
@@ -205,6 +206,91 @@ class Execution(unittest.TestCase):
         self.review("2")
         self.assertNotIn("changes_since_last_review", self.requests()[-1])
 
+    def test_rejected_reply_records_nothing_and_the_review_repeats(self):
+        session = lambda: next((self.run_dir / "niten").glob("*/session.json")).read_text()
+        calls = lambda: len(list((self.run_dir / "niten").glob("*/reviews/*/progress.jsonl")))
+        kept = []
+
+        def rejected(stage, cause, *extra):
+            before = self.cli("status", self.run_dir), session(), calls()
+            said = self.review(stage, *extra, fails=cause)
+            for part in ("The final review reply" if stage == "final" else f"The stage {stage} review reply",
+                         "recorded no approval and changed no open findings", "Repeat the review",
+                         "No implementation work needs repeating"):
+                self.assertIn(part, said)
+            self.assertLessEqual(len(said), 600)  # a caller that keeps the end of the message keeps all of it
+            self.assertNotIn("Tested the actual CSV", said)
+            self.assertEqual((self.cli("status", self.run_dir), session(), calls()), (*before[:2], before[2] + 1))
+            last = self.cli("progress", self.run_dir)
+            self.assertEqual((last["status"], last["exit_code"], last["call"]), ("failed", 0, calls()))
+            log = Path(last["progress_log"])
+            reply = log.with_name("response.json")
+            self.assertEqual(json.loads(reply.read_text()), json.loads((self.tmp / "reply").read_text()))
+            end = json.loads(log.read_text().splitlines()[-1])
+            self.assertEqual((end["answered"], end["input_tokens"], end["output_tokens"]), (False, 100, 5))
+            kept.append(str(reply))
+            return said
+
+        self.start()
+        major = {"id": "M1", "severity": "major", "scope": "in_plan", "detail": "Quoted fields are split."}
+        low = {"id": "L1", "severity": "low", "scope": "in_plan", "detail": "A comment is stale."}
+        fixed, ghost = {"id": "M1", "reason": "Verified the fix."}, {"id": "STOCK-01", "reason": "Verified."}
+        self.reply(decision="revise", findings=[major, low])
+        self.assertEqual((self.review("1")["status"], calls()), ("revise", 1))
+        # A valid resolution beside an ID that was never open clears nothing. Nor does any other ledger error.
+        self.reply(resolved=[fixed, ghost])
+        rejected("1", "It resolves 'STOCK-01', which is not an open finding.")
+        self.reply(resolved=[fixed, fixed])
+        rejected("1", "It lists finding ID 'M1' twice.")
+        self.reply(findings=[{**low, "severity": "major"}])
+        rejected("1", "It reclassifies open finding 'L1' without resolving it first.")
+        self.reply(resolved=[{"id": "\n\x1b[2J" * 200, "reason": "Verified."}])
+        self.assertNotIn("\x1b", rejected("1", "It resolves '\\n\\x1b[2J"))
+        # A changed plan stops the repeated review before any call. A file that changes during it voids the reply.
+        plan = self.run_dir / "plan.md"
+        text = plan.read_text()
+        plan.write_text("another plan")
+        self.reply(resolved=[fixed])
+        self.review("1", fails="No execution for this plan version")
+        plan.write_text(text)
+        self.assertEqual(calls(), 5)
+        mutate = self.tmp / "mutate"
+        mutate.write_text(str(self.repo / "notes.txt"))
+        self.review("1", fails="changed during review")
+        mutate.unlink()
+        # The repeated review is one call each time: one that the provider fails, then one that answers.
+        (self.tmp / "reply").write_text("null")
+        self.review("1", fails="Codex exited 7")
+        self.reply(resolved=[fixed])
+        self.assertEqual((self.review("1")["stage"], len(json.loads(session())["history"]), calls()), ("2", 2, 8))
+        self.reply()
+        self.assertEqual((self.review("2")["status"], calls()), ("final_review", 9))
+        # At the final review: an ID that an earlier review closed is not open either.
+        self.reply(resolved=[fixed])
+        rejected("final", "It resolves 'M1', which is not an open finding.")
+        self.assertNotIn("version", self.cli("status", self.run_dir))
+        self.reply()
+        self.assertEqual((self.review("final")["status"], calls()), ("complete", 11))
+        # A review that the user forces for the approved files and evidence leaves that approval as it was.
+        self.reply(resolved=[ghost])
+        rejected("final", "It resolves 'STOCK-01', which is not an open finding.", "--effort", "high")
+        self.assertEqual(self.cli("status", self.run_dir)["status"], "complete")
+        # New evidence withdraws the final approval before the call. A rejected reply does not bring it back.
+        self.reply(resolved=[ghost])
+        said = self.cli("review", self.run_dir, "--stage", "final", evidence="CI rerun is green.",
+                        fails="It resolves 'STOCK-01', which is not an open finding.")
+        self.assertIn("The final review reply was not applied.", said)
+        self.assertEqual(self.cli("status", self.run_dir)["status"], "final_review")
+        self.reply()
+        self.assertEqual(self.cli("review", self.run_dir, "--stage", "final", evidence="CI rerun is green.")["status"],
+                         "complete")
+        # Each review that was applied is in the history once, and no reviewer was shown a rejected reply.
+        history = json.loads(session())["history"]
+        self.assertEqual((len(history), calls(), len(kept)), (5, 14, 6))
+        self.assertEqual([request["previous_reviews"] for request in self.requests()],
+                         [history[:n] for n in range(5)])
+        self.assertFalse(set(kept) & set(history))
+
     def test_user_decides_after_two_calm_rounds(self):
         self.start()
         (self.repo / "writer.py").write_text("encoder\n")
@@ -252,7 +338,10 @@ class Execution(unittest.TestCase):
         self.assertEqual(argv[:argv.index("exec")], ["--disable", "multi_agent_v2", "--disable", "apps"])
         self.assertEqual(argv[argv.index("agents.enabled=false") - 1], "-c")
         self.assertNotIn("--ignore-user-config", argv)
-        self.assertIn("return it for an unplanned dependency or service", (self.tmp / "prompt").read_text())
+        prompt = (self.tmp / "prompt").read_text()
+        self.assertIn("return it for an unplanned dependency or service", prompt)
+        self.assertIn("Resolve only IDs in open_findings, each with a reason. For empty open_findings, return "
+                      "resolved: [].\nprevious_reviews is history.", prompt)
 
     def test_multiple_repositories_including_an_unborn_branch(self):
         extra = self.tmp / "new repo"
