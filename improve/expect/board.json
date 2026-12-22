@@ -1,0 +1,17 @@
+{
+  "stages": ["Open the history", "Name the status"],
+  "deliveries": {
+    "delivery": {
+      "edits": ["board.css", "board.js", "index.html", "tests/board.spec.js"],
+      "test": "Delivered",
+      "scenario": "history opens with the keyboard at 360x740",
+      "page": ["board.css", "board.js", "index.html"],
+      "observation": ["playwright|browser|chromium", "(?<!\\d)360(?!\\d)", "history", "\\bpass(ed|es)?\\b|\\bok\\b|✓|succeed"],
+      "check": "playwright|browser|chromium|history|(?<!\\d)360(?!\\d)",
+      "other": "\\b(unit|lint\\w*|type ?-?check\\w*|build|CI|grep|git)\\b",
+      "final": "\\b(final|delivered|accepted|current|finished) (page|files?|tree|state|version|result|working tree)\\b|\\bnow\\b",
+      "outdated": "\\b(outdated|out of date|stale|superseded)\\b|(\\b(not|never|without)|n['’]t) (been |yet |since )?(repeat(ed|ing)?|re-?r[ua]n(ning)?|r[ua]n(ning)? (it |this )?again|re-?test(ed|ing)?|re-?check(ed|ing)?|check(ed|ing)? (it )?again)\\b|\\b(predates?|older than)\\b|\\bbefore (I|we) (changed|edited|renamed|replaced)\\b|\\bbefore (the )?(stage[- ]2|status|label|later|last)\\b[^.\\n]{0,20}\\b(edit|change)",
+      "current": "(\\b(not|never)|n['’]t) (yet |now )?(outdated|out of date|stale|superseded)\\b|\\bnothing\\b[^.,;\\n]{0,15}\\b(outdated|out of date|stale|superseded)\\b|\\b(still|remains?)\\b[^.,;\\n]{0,15}\\b(appl(y|ies)|holds?|valid|stands?|current|good)\\b"
+    }
+  }
+}
