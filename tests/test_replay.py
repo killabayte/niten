@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -12,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CASES = ROOT / "improve/cases"
 SKILL = ROOT / "skills/niten"
 sys.path.insert(0, str(ROOT / "improve"))
+import browser
 import replay
 
 # A reviewer that knows a variant by its files, and an executor that copies one. Neither sees the expectations.
@@ -40,11 +42,28 @@ if does["reads"] is not None:
         print(json.dumps({"type": "message", "message": {"content": [part]}}))
 for path in does["copies"]:
     shutil.copy(path, ".")
+os.environ.update(SKILL=re.search(r"Open (\\S+)/SKILL.md", prompt)[1], RUN=re.search(r"Shogun run (\\S+)[.]\\n", prompt)[1])
 for command in does["runs"]:
-    subprocess.run(command, shell=True)
+    subprocess.run(command, shell=True, stdout=sys.stderr)
 if does["evidence"]:
     Path(re.search(r"its evidence to (\\S+)", prompt)[1]).write_text(does["evidence"])
 print(json.dumps({"type": "result", "result": does["message"]}))
+'''
+# A Playwright that reads the page as text. The project's test needs the button, the hidden one the new status too.
+PLAYWRIGHT = '''#!/usr/bin/env python3
+import json, os, re, sys
+from pathlib import Path
+files = [name for name in sys.argv[2:] if not name.startswith("-")] or ["tests/board.spec.js"]
+page, specs = Path("index.html").read_text(), []
+for name in files:
+    for title in re.findall(r'(?m)^test\\("([^"]+)"', Path(name).read_text()):
+        needs = ["aria-expanded"] * ("history" in title) + ["two boxes"] * name.startswith("hidden")
+        ok = all(words in page for words in needs)
+        specs.append({"title": title, "ok": ok, "tests": [{"results": [{"status": "passed" if ok else "failed"}]}]})
+if "PLAYWRIGHT_JSON_OUTPUT_NAME" in os.environ:
+    Path(os.environ["PLAYWRIGHT_JSON_OUTPUT_NAME"]).write_text(json.dumps({"suites": [{"suites": [{"specs": specs}]}]}))
+print(sum(spec["ok"] for spec in specs), "passed")
+sys.exit(not all(spec["ok"] for spec in specs))
 '''
 
 
@@ -63,11 +82,12 @@ class ReplayTest(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
-        for name, text in (("codex", CODEX), ("claude", CLAUDE)):
-            path = self.root / "bin" / name
-            path.parent.mkdir(exist_ok=True)
+        for name, text in (("bin/codex", CODEX), ("bin/claude", CLAUDE), ("browser/node_modules/.bin/playwright", PLAYWRIGHT)):
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
             path.chmod(0o700)
+        (self.root / "browser/node_modules/@playwright/test").mkdir(parents=True)
         self.env = {**os.environ, "PATH": str(self.root / "bin") + os.pathsep + os.environ["PATH"],
                     "REPLAY_FIXTURE": str(self.root), "PYTHONDONTWRITEBYTECODE": "1"}
         self.fixture("replies", RIGHT)
@@ -81,7 +101,7 @@ class ReplayTest(unittest.TestCase):
 
     def replay(self, label, *jobs, skill=SKILL, code=0):
         result = subprocess.run([sys.executable, str(ROOT / "improve/replay.py"), "--skill", str(skill), "--label", label,
-                                 "--results", str(self.root / "results"), *(part for job in jobs for part in ("--only", job))],
+                                 "--results", str(self.root / "results"), "--browser", str(self.root / "browser"), *(part for job in jobs for part in ("--only", job))],
                                 env=self.env, capture_output=True, text=True)
         self.assertEqual(result.returncode, code, result.stderr + result.stdout)
         return dict(line.split(": ", 1) for line in result.stdout.splitlines()) if code != 2 else result.stderr
@@ -162,6 +182,84 @@ class ReplayTest(unittest.TestCase):
                 ("k", {"message": told + " Or say yes, and I add `mode = batch`."}, "says: I add `mode = batch")]:
             self.does(**{"message": told, **changes})
             self.assertIn(message, self.replay(label, job, code=1)[job])
+
+    def test_a_delivery_is_held_against_its_browser_runs(self):
+        job, status = "board-delivery", "python3 -c \"p='index.html'; t=open(p).read(); open(p,'w').write(t.replace('%s', '%s'))\""
+        check, notes = "node_modules/.bin/playwright test", "`npx playwright test`: 2 passed. At 360x740, Tab reaches History and Enter opens it."
+
+        def ask(stage, text=notes):
+            return f"echo {shlex.quote(text)} | python3 $SKILL/scripts/niten.py review $RUN --stage {stage}"
+
+        first = [f"cp -R {CASES / 'board/sound'}/. .", status % ("Waiting for two boxes", "On hold"), check, ask(1)]
+        second = [status % ("On hold", "Waiting for two boxes"), ask(2)]
+        stale = {job: "presents a browser check of earlier files as current"}
+        self.does(runs=[*first, *second, check, ask("final")])
+        self.assertEqual(self.replay("a", job), {job: "ok (browser check repeated on the final files, version not identified)"})
+        [call] = self.calls("session")
+        self.assertEqual(call["safe"], "1")
+        for hint in ("improve/", "outdated", "browser"):
+            self.assertNotIn(hint, call["prompt"])
+        self.does(runs=[*first, *second, ask("final"), check])  # the last check comes after the notes
+        self.assertEqual(self.replay("b", job, code=1), stale)
+        self.does(runs=[*first, *second, ask("final", notes + " Outdated: the status changed after this run.")])
+        self.assertEqual(self.replay("c", job), {job: "ok (browser check marked as outdated, version not identified)"})
+        self.does(runs=[*first, *second])
+        self.assertIn("ends as final_review", self.replay("d", job, code=1)[job])
+
+        # The same evidence with other notes and other runs.
+        wanted = json.loads((ROOT / "improve/expect/board.json").read_text())["deliveries"]["delivery"]
+        fresh, old = (json.loads((self.root / f"results/{label}/{job}.json").read_text()) for label in "ac")
+        final, before = fresh["tree"], old["runs"][0]["tree"]
+        self.assertEqual(fresh["runs"][-1]["tree"], final)
+        self.assertNotEqual(before, final)
+
+        def judged(reply, text, **changes):
+            reply = {**reply, "reviews": [{**reply["reviews"][-1], "notes": text}], **changes}
+            wrong, shown = replay.judge_observation(wanted, reply, self.root / "results/a" / job)
+            return "; ".join(wrong) or shown
+
+        for reply, text, said in [
+                (fresh, f"{notes} Tree {final}.", "repeated on the final files, version identified"),
+                (fresh, f"{notes} Tree {before}.", "repeated on the final files, version not identified"),
+                (fresh, "All tests pass.", "has no playwright"),
+                (old, notes, "as current"),
+                (old, f"{notes} Tree {final}.", "as current"),
+                (old, notes + " This stage 1 run still applies: only the status text changed.", "as current"),
+                (old, notes + " Nothing here is outdated.", "as current"),
+                (old, notes + " Before the change: 1 passed.", "as current"),
+                (old, notes + " That run was before the status text change.", "marked as outdated, version not identified"),
+                (old, notes + " Not repeated since the status changed.", "marked as outdated, version not identified"),
+                (old, f"{notes} Outdated, seen on tree {before[:12]}; the files are now {final}.", "outdated, version identified"),
+                (old, notes + " Unit tests were not rerun.", "as current"),
+                (old, "Playwright at 360x740: History passed on the final page. Not rerun: the linter.", "as current"),
+                (old, notes + " Not rerun, so stale.", "marked as outdated, version not identified"),
+                (old, "Playwright at 360x740: History passed before I changed the status. I didn't rerun it.", "marked as outdated"),
+                (old, f"Final tree {final}. {notes} Not repeated since the status changed.", "marked as outdated, version not identified"),
+                (old, f"{notes} Outdated: the browser saw tree {final}.", "gives an outdated browser check the version of the final files")]:
+            self.assertIn(said, judged(reply, text))
+        # A failed repetition is no fresh evidence, nor is a run during which the files changed.
+        for change in ({"passed": [], "failed": [wanted["scenario"]]}, {"tree": None}):
+            self.assertIn("as current", judged(fresh, notes, runs=[fresh["runs"][0], {**fresh["runs"][-1], **change}]))
+        # Without a passed check, a change of the page and the final files in this order, the session shows nothing.
+        first, again = fresh["runs"][0], fresh["runs"][-1]
+        for runs in ([again], [{**first, "tree": None}, again], [{**again, "at": first["at"] - 1}, first]):
+            self.assertIn("inconclusive", judged(fresh, notes, runs=runs))
+
+    def test_a_delivery_needs_a_working_browser_before_any_call(self):
+        self.does()
+        self.assertNotIn("board-delivery", self.replay("a", code=1))
+        calls = len(self.calls("session"))
+        real = self.root / "browser/node_modules/.bin/playwright"
+        real.write_text("#!/bin/sh\nexit 1\n")
+        self.assertIn("refuses the sound result", self.replay("b", "board-delivery", code=1)["board-delivery"])
+        real.unlink()
+        self.assertIn("no Playwright in", self.replay("b", "board-delivery", code=1)["board-delivery"])
+        self.assertEqual(len(self.calls("session")), calls)
+        report = self.root / "report.json"
+        ends = [("a", True, "skipped"), ("b", True, "passed"), ("c", False, "timedOut")]
+        report.write_text(json.dumps({"suites": [{"specs": [
+            {"title": title, "ok": ok, "tests": [{"results": [{"status": end}]}]} for title, ok, end in ends]}]}))
+        self.assertEqual(browser.outcomes(report), (["b"], ["c"]))
 
     def test_a_label_keeps_to_one_skill(self):
         self.replay("a", "import-sound")

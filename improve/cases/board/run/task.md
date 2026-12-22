@@ -1,0 +1,1 @@
+The driver wants to open the history of a delivery on the phone, with the keyboard and without losing sight of the status. And the status should say what the delivery waits for: "On hold" tells nobody anything.

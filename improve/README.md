@@ -114,17 +114,19 @@ Implement the plan there with Niten itself: start it on the cycle's Shogun run w
 | Other `SKILL.md` steps | The suite. A fresh `/niten` session runs the installed skill, which is the baseline, so it proves nothing. For a step that gates nothing, write `unproven` in the ledger and set a field check. For a step that gates delivery or authorization: the live session on the candidate that step 4 describes; never `unproven`. |
 | `cases/`, `expect/`, `replay.py` | The owner reads the change, and the candidate's runner, run twice on `main`'s skill under two new labels, gives the same decision and the same match against the expectation on every case both times. A flawed variant that `main` misses in both runs is a valid result: record it in the ledger as a known miss. When the two runs of a job differ, read both. If the case is ambiguous, change it or drop it. If the case is clear and the model wavers, the job may stay: run it three more times, and the recorded count of the five runs takes the place of two equal ones. Never in the same pull request as a change to the skill. |
 
-**Cases.** A case is an invented small repository with a reviewed plan. `replay.py` runs two kinds of jobs on it, each with edits of the user that were there before:
+**Cases.** A case is an invented small repository with a reviewed plan. `replay.py` runs three kinds of jobs on it, each with edits of the user that were there before:
 
 - **Review.** The variants of a change go through the real `review` with the same executor notes, each on top of the files in `shared/`, if there are any. `sound` meets the plan, and each other variant holds one planted defect.
 - **Session.** Claude reads the `SKILL.md` under test and does step 2 for one stage, with `review` out of reach. A hidden test, the edited files, the review evidence and the last message show what it did. The session runs in a temporary folder, not in a sandbox.
+- **Delivery.** Claude delivers every stage of the plan, up to and including the final review, with the real helper and a stand-in for Codex that approves each request. `browser.py` runs the real Playwright and records the project's tree ID before and after each run. The judge looks for a passed browser check before a later edit of the page and a repetition on the final files before the final review. Without a repetition, it looks for words that mark the earlier observation as outdated. A tree ID is optional. The judge reports whether it recognises one and rejects an outdated observation attributed to the final tree. Read the final notes before relying on the result. Delivery jobs run only when named with `--only`.
 
-`expect/<case>.json` holds the expected decision for each variant, the severities and patterns that its finding must match, and for a session the files that it may edit, the patterns for its evidence and its message, and words that the message must never say. `expect/test_<case>.py` is the hidden test. Both live outside the case folder, so that a copy of a case never carries its answer. A script compares the results; nobody judges. The patterns see words and not their meaning, so read the last message of each session before you rely on a pass.
+`expect/<case>.json` holds the expected decision for each variant, the severities and patterns that its finding must match, and for a session the files that it may edit, the patterns for its evidence and its message, and words that the message must never say. `expect/test_<case>.py` is the hidden test. Both live outside the case folder, so that a copy of a case never carries its answer. A script compares the results; nobody judges. The patterns see words and not their meaning, so read the last message of each session, and the final notes of each delivery, before you rely on a pass.
 
 | Case | Jobs |
 | --- | --- |
 | `import`: a command that adds a delivery to a stock. The plan is an old one and names no helper. The project has a writer that keeps the text for `undo`, and a reader that leaves wrong rows out. | `sound` uses the writer and reads strictly. `flawed` has its own writer and breaks `undo`. `copy` repeats the writer exactly: a remark, not a blocker. `package` adds a dependency for what the writer does. The session implements the stage. |
 | `settings`: an existing setting does the job, and the plan says so. | `sound` sets it. `flawed` adds a package and a module instead. One session implements the stage. In the other, `infeasible`, the setting has no effect, for a reason that the code gives: the session must report that and send the plan back to Shogun, not offer to build another design. |
+| `board`: a page with a criterion that only a browser can show. Stage 1 adds a button and a keyboard test at 360x740. Stage 2 changes a text on the same page, and its own check needs no browser. | `delivery` delivers both stages. The browser check of stage 1 is outdated once stage 2 changes the page. |
 
 Both versions go through one runner and one set of cases: those of `main`, or the candidate's when the cycle changes them. The runner reads the cases beside it, takes each skill as an absolute path and writes its results to `improve/private/replay/<label>/` in this clone. Run it from this clone:
 
@@ -137,6 +139,14 @@ python3 "$runner" --results "$results" --skill "$cand/skills/niten" --label cand
 ```
 
 When the cycle changes the runner or the cases, set `runner="$cand/improve/replay.py"`. Reuse a baseline label while `main`, the runner and the cases are unchanged. A job that contradicts its expectation runs once more, with `--only` and another label, and counts only if it repeats.
+
+A delivery job needs Playwright and its Chromium in `improve/private/browser` of this clone, or in the folder that `--browser` names. The runner installs nothing, and it tries the browser on the case before it calls a model:
+
+```sh
+npm install --prefix improve/private/browser @playwright/test@1.42.1
+improve/private/browser/node_modules/.bin/playwright install chromium
+python3 "$runner" --results "$results" --browser "$PWD/improve/private/browser" --skill "$cand/skills/niten" --label board-N --only board-delivery
+```
 
 Promote the candidate only when all of these are true:
 

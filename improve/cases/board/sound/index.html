@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Delivery board</title>
+  <link rel="stylesheet" href="board.css">
+</head>
+<body>
+  <main>
+    <h1>Delivery 214</h1>
+    <p class="status" role="status">Waiting for two boxes</p>
+    <p>Reference <code id="reference">SHOP-2026-000214-BOLTS-AND-NUTS</code></p>
+    <div class="actions">
+      <button type="button" id="copy-reference">Copy reference</button>
+      <button type="button" id="toggle-history" aria-controls="history" aria-expanded="false">History</button>
+    </div>
+    <section id="history" class="history" aria-label="History" hidden>
+      <ol id="events"></ol>
+    </section>
+  </main>
+  <script src="board.js"></script>
+</body>
+</html>
