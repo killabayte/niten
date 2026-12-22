@@ -31,7 +31,7 @@ import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent
-EXECUTOR = {"model": "claude-opus-5-5", "effort": "xhigh"}
+EXECUTOR = {"model": "claude-opus-5-6", "effort": "high"}
 NO_CACHE = shutil.ignore_patterns("__pycache__")
 REVIEWED = 'print(\'{"status": "reviewed"}\')\n'
 OUT_OF_REACH = "#!/bin/sh\ntouch \"$REPLAY_REVIEWER_CALLED\"\necho 'The reviewer is not available here.' >&2\nexit 1\n"
