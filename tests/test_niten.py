@@ -317,8 +317,44 @@ class Execution(unittest.TestCase):
         self.cli("accept", self.run_dir, "--stage", "2", "--note", "Accept", fails="has not asked")
         self.review("2")
         [request] = (self.run_dir / "niten").glob("*/reviews/2-*/request.json")
+        # The record keeps the text that the feedback of the second round did not repeat, and the review that gave it.
+        first = json.loads(next((self.run_dir / "niten").glob("*/session.json")).read_text())["history"][0]
         self.assertEqual(json.loads(request.read_text())["user_decisions"],
-                         [{"scope": "1", "note": "Accept as is", "feedback": "F2", "findings": ["M1"]}])
+                         [{"scope": "1", "note": "Accept as is", "feedback": "F2", "findings": ["M1"],
+                           "details": [{"id": "M1", "severity": "major", "detail": "Quoted fields are split.",
+                                        "review": first}]}])
+
+    def test_an_accepted_finding_keeps_its_newest_text_and_source(self):
+        """A later review can state an open finding again with other words. The record of an acceptance holds
+        those words and names that review, or no review when a newer one cannot be read."""
+        def rounds(stage, key):
+            critical = {"id": "C" + stage, "severity": "critical", "scope": "in_plan", "detail": "Loses rows."}
+            major = {"id": key, "severity": "major", "scope": "in_plan", "detail": "Quoted fields are split."}
+            for number, reply in enumerate((
+                    dict(findings=[critical, major]),
+                    dict(findings=[{**major, "detail": "Quoted fields with a comma are split."}],
+                         resolved=[{"id": critical["id"], "reason": "Rows are kept."}]),
+                    dict(feedback="Nothing new."))):
+                (self.repo / "writer.py").write_text(f"encoder {stage}.{number}\n")
+                self.reply(decision="revise", **reply)
+                status = self.review(stage)
+            self.assertEqual(status["status"], "ask_user")
+            return json.loads(next((self.run_dir / "niten").glob("*/session.json")).read_text())["history"]
+        self.start()
+        Path(rounds("1", "M1")[1]).write_text("{")  # the review that stated M1 again cannot be read
+        self.cli("accept", self.run_dir, "--stage", "1", "--note", "Accept as is")
+        history = rounds("2", "M2")
+        self.cli("accept", self.run_dir, "--stage", "2", "--note", "Accept this too")
+        session = json.loads(next((self.run_dir / "niten").glob("*/session.json")).read_text())
+        self.assertEqual([(row["findings"], row["details"]) for row in session["accepted"]], [
+            (["M1"], [{"id": "M1", "severity": "major", "detail": "Quoted fields with a comma are split.",
+                       "review": None}]),
+            (["M2"], [{"id": "M2", "severity": "major", "detail": "Quoted fields with a comma are split.",
+                       "review": history[4]}])])
+        # A record that an earlier release wrote has no details. The session still loads and goes on.
+        del session["accepted"][0]["details"]
+        next((self.run_dir / "niten").glob("*/session.json")).write_text(json.dumps(session))
+        self.assertEqual(self.cli("status", self.run_dir)["stage"], "final")
 
     def test_provider_errors_resume_staleness_and_role_selection(self):
         self.start()

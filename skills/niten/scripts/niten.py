@@ -472,6 +472,18 @@ def review(run, directory, state, scope, now, evidence, reviewer, effort, change
     save(directory / "session.json", state)
 
 
+def stated(state, key):
+    """The applied review that gave an open finding its text: the newest one that states it. None when a newer
+    review cannot be read, because that one may have stated the finding again."""
+    for path in reversed(state["history"]):
+        try:
+            if any(item["id"] == key for item in read(Path(path))["findings"]):
+                return path
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+    return None
+
+
 def accept(state, scope, now, note):
     last = state.get("last")
     if not note.strip():
@@ -482,9 +494,12 @@ def accept(state, scope, now, note):
         raise ValueError("Niten has not asked the user about this scope.")
     if last["snapshot"] != now:
         raise ValueError("The files changed since Astra's last review. Review them again.")
-    findings = [k for k, f in state["open"].items() if f["scope"] == "in_plan"]
-    state.setdefault("accepted", []).append({"scope": scope, "note": note.strip(), "feedback": last["feedback"],
-                                             "findings": findings})
+    findings = {k: f for k, f in state["open"].items() if f["scope"] == "in_plan"}
+    # The text stays with the decision. The feedback of a later round and the deletion below would lose it.
+    state.setdefault("accepted", []).append({
+        "scope": scope, "note": note.strip(), "feedback": last["feedback"], "findings": list(findings),
+        "details": [{"id": k, "severity": f["severity"], "detail": f["detail"], "review": stated(state, k)}
+                    for k, f in findings.items()]})
     for key in findings:
         del state["open"][key]
     if scope == "final":
