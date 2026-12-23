@@ -422,8 +422,10 @@ def review(run, directory, state, scope, now, evidence, reviewer, effort, change
     packet["reviewer"], packet["effort"] = reviewer, effort
     save(attempt / "request.json", packet)
     # No app of the Codex account and no agent tool; `multi_agent_v2` would override `agents.enabled`.
+    # A sandbox of its own: the user's Codex configuration does not decide what the reviewer may write.
     argv = [os.getenv("NITEN_CODEX", "codex"), "--disable", "multi_agent_v2", "--disable", "apps", "exec",
-            "--skip-git-repo-check", "--json", "--model", reviewer,
+            "--skip-git-repo-check", "--sandbox", os.getenv("NITEN_REVIEW_SANDBOX") or "read-only",
+            "--json", "--model", reviewer,
             "-c", "model_reasoning_effort=" + json.dumps(effort), "-c", "agents.enabled=false",
             "--output-schema", str(SCHEMA), "-o", str(output), "-"]
     code, answered, tokens = None, False, dict.fromkeys(TOKEN_KEYS)

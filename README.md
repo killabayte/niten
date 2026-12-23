@@ -76,8 +76,9 @@ For callers, `python3 skills/niten/scripts/niten.py` accepts `start RUN --repo R
 | Reviewer | Codex Astra 6.3, `xhigh` | Name the model in your request or set `NITEN_REVIEW_MODEL` and `NITEN_REVIEW_EFFORT`. |
 | Shogun helper | Claude Code's skills directory | Set `NITEN_SHOGUN` to the path of `shogun.py`. |
 | Codex CLI | `codex` on `PATH` | Set `NITEN_CODEX` to the executable path. |
+| Reviewer's sandbox | `read-only` | Set `NITEN_REVIEW_SANDBOX` to another Codex sandbox mode. |
 
-The reviewer's Codex call turns delegation and the apps of your Codex account off. MCP tools configured in Codex stay available and keep their own permissions.
+The reviewer's Codex call runs its commands in a read-only sandbox, whatever your Codex configuration says, and turns delegation and the apps of your Codex account off. MCP tools configured in Codex stay available and keep their own permissions. A service tier that your Codex configuration sets applies to the reviewer too, and `stats` does not show it.
 
 The installer links the skill into `~/.claude/skills` or `$CLAUDE_CONFIG_DIR/skills`. To remove the link, run `./install.sh uninstall`. Before an upgrade, finish old Niten runs.
 
