@@ -1,4 +1,5 @@
 """Offline behavior checks with real Git trees and deterministic structured provider replies."""
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -6,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -317,8 +319,72 @@ class Execution(unittest.TestCase):
         self.cli("accept", self.run_dir, "--stage", "2", "--note", "Accept", fails="has not asked")
         self.review("2")
         [request] = (self.run_dir / "niten").glob("*/reviews/2-*/request.json")
+        # The record keeps the text that the feedback of the second round did not repeat, and the review that gave it.
+        first = json.loads(next((self.run_dir / "niten").glob("*/session.json")).read_text())["history"][0]
         self.assertEqual(json.loads(request.read_text())["user_decisions"],
-                         [{"scope": "1", "note": "Accept as is", "feedback": "F2", "findings": ["M1"]}])
+                         [{"scope": "1", "note": "Accept as is", "feedback": "F2", "findings": ["M1"],
+                           "details": [{"id": "M1", "severity": "major", "detail": "Quoted fields are split.",
+                                        "review": first}]}])
+
+    def test_an_accepted_finding_keeps_its_newest_text_and_source(self):
+        """A later review can state an open finding again with other words. The record of an acceptance holds
+        those words and names that review, or no review when a newer one cannot be read."""
+        def rounds(stage, key):
+            critical = {"id": "C" + stage, "severity": "critical", "scope": "in_plan", "detail": "Loses rows."}
+            major = {"id": key, "severity": "major", "scope": "in_plan", "detail": "Quoted fields are split."}
+            for number, reply in enumerate((
+                    dict(findings=[critical, major]),
+                    dict(findings=[{**major, "detail": "Quoted fields with a comma are split."}],
+                         resolved=[{"id": critical["id"], "reason": "Rows are kept."}]),
+                    dict(feedback="Nothing new."))):
+                (self.repo / "writer.py").write_text(f"encoder {stage}.{number}\n")
+                self.reply(decision="revise", **reply)
+                status = self.review(stage)
+            self.assertEqual(status["status"], "ask_user")
+            return json.loads(next((self.run_dir / "niten").glob("*/session.json")).read_text())["history"]
+        self.start()
+        Path(rounds("1", "M1")[1]).write_text("{")  # the review that stated M1 again cannot be read
+        self.cli("accept", self.run_dir, "--stage", "1", "--note", "Accept as is")
+        history = rounds("2", "M2")
+        self.cli("accept", self.run_dir, "--stage", "2", "--note", "Accept this too")
+        session = json.loads(next((self.run_dir / "niten").glob("*/session.json")).read_text())
+        self.assertEqual([(row["findings"], row["details"]) for row in session["accepted"]], [
+            (["M1"], [{"id": "M1", "severity": "major", "detail": "Quoted fields with a comma are split.",
+                       "review": None}]),
+            (["M2"], [{"id": "M2", "severity": "major", "detail": "Quoted fields with a comma are split.",
+                       "review": history[4]}])])
+        # A record that an earlier release wrote has no details. The session still loads and goes on.
+        del session["accepted"][0]["details"]
+        next((self.run_dir / "niten").glob("*/session.json")).write_text(json.dumps(session))
+        self.assertEqual(self.cli("status", self.run_dir)["stage"], "final")
+
+    def test_the_source_of_an_accepted_text_is_named_only_when_it_is_certain(self):
+        spec = importlib.util.spec_from_file_location("niten_helper", SCRIPT)
+        niten = importlib.util.module_from_spec(spec)
+        with patch.object(sys, "path", [str(Path(SCRIPT).parent), *sys.path]):  # the helper imports its neighbour
+            spec.loader.exec_module(niten)
+        old = {"id": "M1", "severity": "major", "scope": "in_plan", "detail": "Quoted fields are split."}
+        new = {**old, "detail": "Quoted fields with a comma are split."}
+        verdict = lambda *findings: {"decision": "revise", "feedback": "F", "findings": list(findings), "resolved": []}
+        first, second, third = (self.tmp / f"reply-{n}.json" for n in (1, 2, 3))
+        state = {"history": [str(first), str(second), str(third)], "open": {"M1": new}}
+        def source(one=verdict(old), two=verdict(new), three=verdict()):
+            for path, reply in ((first, one), (second, two), (third, three)):
+                path.unlink(missing_ok=True)
+                if reply is not None:
+                    path.write_text(reply if isinstance(reply, str) else json.dumps(reply))
+            return niten.stated(state, "M1")
+        self.assertEqual(source(), str(second))  # the newest review that states it, not the first and not the last
+        self.assertEqual(source(one="{"), str(second))  # an older reply does not matter
+        self.assertEqual(source(two=verdict(), three=verdict(new)), str(third))
+        # A newer reply that cannot be trusted may have stated the finding again: no review is named.
+        for broken in ("{", None, {"findings": {}}, {"findings": ""}, {"findings": [{"id": "M1"}]},
+                       {**verdict(new), "findings": [{"id": "M1"}]}, [], verdict({**new, "severity": "severe"})):
+            self.assertIsNone(source(two=broken), broken)
+            self.assertIsNone(source(three=broken), broken)
+        # Neither is a reply whose words are not the open ones, nor any when no reply states the finding.
+        self.assertIsNone(source(two=verdict({**new, "detail": "Other words."})))
+        self.assertIsNone(source(one=verdict(), two=verdict()))
 
     def test_provider_errors_resume_staleness_and_role_selection(self):
         self.start()

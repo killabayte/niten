@@ -58,7 +58,7 @@ Create `improve/private/cases.md` in every cycle, even when it says `0 selected 
 | Defects that a stage review missed | In-plan critical or major findings first opened in a `reviews/final-*/response.json`. |
 | Rounds per stage | `session.json` `history`: one `reviews/<stage>-*/response.json` per applied review. |
 | Findings Astra withdrew | `resolved[].reason` in later verdicts. |
-| Open points the user accepted | `session.json` `accepted`. Follow the finding IDs into earlier responses for the concern itself. A user acceptance is a lead to investigate, not a defect. |
+| Open points the user accepted | `session.json` `accepted`. `details` holds the text of each finding and the review that gave it. A record of an earlier release has only the IDs: follow them into earlier responses. A user acceptance is a lead to investigate, not a defect. |
 | Lost and failed calls | Review folders that `history` does not list, and the last line of each `progress.jsonl` (`exit`, `answered`). |
 | Time, actions, tokens | `stats RUN --json`. It counts applied reviews only (`IDEAS.md` N8). |
 | Plan changed mid-run | More than one folder under `RUN/niten/`. |
