@@ -131,3 +131,14 @@ Known limits: simulated reviewer only. An accepted finding of an earlier release
 Calls: none. The review of this change is not counted.
 Field check to do: none.
 Correction to the entry above for issue #18, which its review asked for: in Codex CLI 0.180.0, eligible `workspace-write` sessions default to automatic approval review, subject to explicit reviewer choices and managed policies. The entry says it of every such session.
+
+## Both callers in CI · 2026-12-23 (candidate)
+
+Base 4807865 with the changes for issues #18 and #19, outside a cycle. Issue #20 and N16, from the review of the seven projects on 2026-12-23. No real run read, and the helper is unchanged.
+Cause: Kagami and Kurama call Niten, and CI ran Niten's own suite with a pinned Shogun and nothing else. `make test-callers` ran Kurama's suite only, by hand.
+Change: `make test-callers` runs Kagami's family suite and then Kurama's suite with this checkout as Niten, both with a line per test. The new CI job `callers` checks out Shogun 2dca795, Kagami 7562bdb, Kurama d865b3f and Shinobi 8b58cb4 beside the candidate, runs that target and fails on a skipped test. The exception is Kurama's `test_memory`, which needs an Omokage checkout; Niten's helper reads no memory. The job `test` moves from Shogun 27ab7a9 to the same 2dca795, so that the workflow names one Shogun commit: Kurama's suite needs a Shogun that is newer than the old pin.
+Proof: the script of the new step, run here with the four clones at exactly those commits: Kagami 30 tests, Kurama 90 tests with the one skip of `test_memory`, exit 0. The skip rule on three logs: that log passes; the same log with one more skipped test fails; the log without any skip passes. Niten's own suite with a checkout of Shogun at 2dca795: 27 tests, none skipped.
+Known limits: the job has not run on GitHub before the pull request. The rule reads the line that the test runner prints for a skipped test, so it depends on that form and on the name of Kurama's test. Kurama's catalogue still lists Shogun as the only sibling of Niten's CI, and its `check` calls that entry stale until Kurama's own pull request follows.
+Correction to the entry N15 of `IDEAS.md`, which the review of issue #19 asked for: the words of the earlier finding stayed in the earlier response. The entry said "only".
+Calls: none. The review of this change is not counted.
+Field check to do: none.

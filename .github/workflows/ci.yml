@@ -20,7 +20,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: killabayte/shogun
-          ref: 27ab7a9bf815625f9b5af2514d4f9e534ae1c1c5
+          ref: 2dca795b66e2eb08b8c8bf08c06f5aa2b4733ccd
           path: .contract/shogun
           persist-credentials: false
       - run: python -m unittest discover -s tests -v
@@ -28,3 +28,48 @@ jobs:
           NITEN_TEST_SHOGUN: ${{ github.workspace }}/.contract/shogun/.claude/skills/shogun/shogun.py
       - run: sh -n install.sh
       - run: node --check site/guide.js
+
+  callers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: niten
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check out Shogun, whose reviewed plan both callers hand to this checkout
+        uses: actions/checkout@v4
+        with:
+          repository: killabayte/shogun
+          ref: 2dca795b66e2eb08b8c8bf08c06f5aa2b4733ccd
+          path: shogun
+          persist-credentials: false
+      - name: Check out Kagami, which reads this checkout's session and accepted trees
+        uses: actions/checkout@v4
+        with:
+          repository: killabayte/kagami
+          ref: 7562bdbbcc6c895023ad0056e6cf8ef6330ea788
+          path: kagami
+          persist-credentials: false
+      - name: Check out Kurama, which runs this checkout in its pipeline
+        uses: actions/checkout@v4
+        with:
+          repository: killabayte/kurama
+          ref: d865b3f95c9f067c91b977d74795d126ab828fb2
+          path: kurama
+          persist-credentials: false
+      - name: Check out Shinobi, where Kurama's pipeline starts
+        uses: actions/checkout@v4
+        with:
+          repository: killabayte/shinobi
+          ref: 8b58cb4496d7d4d71c3c00165ab3ee9fe1ceeaee
+          path: shinobi
+          persist-credentials: false
+      - name: Run Kagami's family suite and Kurama's suite against this checkout; a skipped family test fails
+        working-directory: niten
+        run: |
+          set -o pipefail
+          make test-callers 2>&1 | tee callers.log
+          # Kurama's memory test needs Omokage, which no step of Niten reads. Every other skip fails the job.
+          ! grep -E '\.\.\. skipped' callers.log | grep -qv '^test_memory '

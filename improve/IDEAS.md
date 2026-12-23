@@ -125,7 +125,13 @@ Kagami K13 needs two public fields. Return the plan version and digest of the co
 
 ## N15. Keep the text of an accepted finding with the user's decision (accepted, issue #19)
 
-- **Problem.** When the user accepted a stage with open findings, the record kept the IDs, the user's note and the last feedback, and the text of the findings was deleted with them. For a defect that round 1 named and that the feedback of round 2 did not repeat, the record of the acceptance held none of its words: they stayed in the earlier response only. From that record Kagami cannot tell its judge which limitation the user accepted.
+- **Problem.** When the user accepted a stage with open findings, the record kept the IDs, the user's note and the last feedback, and the text of the findings was deleted with them. For a defect that round 1 named and that the feedback of round 2 did not repeat, the record of the acceptance held none of its words: they stayed in the earlier response. From that record Kagami cannot tell its judge which limitation the user accepted.
 - **Change.** A record of an acceptance gains `details`: one entry per ID of `findings`, in the same order, with the severity and the text that were open at that moment and the review that gave the text. That is the newest applied review that states the finding. The review is `null` when that is not certain: a newer saved reply cannot be read or is no valid verdict, or the reply that states the finding holds other words. `findings` stays a list of IDs. A record of an earlier release has no `details` and loads as before.
 - **Check.** `test_user_decides_after_two_calm_rounds`, `test_an_accepted_finding_keeps_its_newest_text_and_source` and `test_the_source_of_an_accepted_text_is_named_only_when_it_is_certain`.
 - **With.** Kagami issue #13 will read `details` for its judge and for the digest that guards a PASS. The shape was agreed for both projects before either change.
+
+## N16. Run both callers in CI (accepted, issue #20)
+
+- **Problem.** Kagami and Kurama call Niten, and Niten's CI ran neither. A change to `session.json` or to the evidence of the final review could pass here and break acceptance, and the break would show at the next release check by hand. `make test-callers` ran Kurama's suite only, and CI did not run it.
+- **Change.** `make test-callers` runs Kagami's family suite and then Kurama's suite with this checkout as Niten. A second CI job, `callers`, checks out Shogun, Kagami, Kurama and Shinobi at pinned commits beside the candidate and runs that target. A skipped test fails the job. The one exception is Kurama's memory test: it needs Omokage, and Niten's helper reads no memory. The job `test` uses the same Shogun commit as the new job.
+- **Follows.** Kurama's catalogue lists the siblings that each CI tests against. Niten's entry there changes in a pull request of Kurama's own, after this one.
