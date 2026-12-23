@@ -473,14 +473,19 @@ def review(run, directory, state, scope, now, evidence, reviewer, effort, change
 
 
 def stated(state, key):
-    """The applied review that gave an open finding its text: the newest one that states it. None when a newer
-    review cannot be read, because that one may have stated the finding again."""
+    """The applied review that gave an open finding its text: the newest one that states it. None when that cannot
+    be told: a newer reply cannot be read or is no valid verdict any more, so it may have stated the finding again,
+    or the reply that states it holds other words than the open finding."""
+    schema = read(SCHEMA)
     for path in reversed(state["history"]):
         try:
-            if any(item["id"] == key for item in read(Path(path))["findings"]):
-                return path
-        except (OSError, ValueError, KeyError, TypeError):
+            reply = read(Path(path))
+            validate(reply, schema)
+        except (OSError, ValueError):
             return None
+        for item in reply["findings"]:
+            if item["id"] == key:
+                return path if item == state["open"][key] else None
     return None
 
 

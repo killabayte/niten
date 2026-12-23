@@ -1,4 +1,5 @@
 """Offline behavior checks with real Git trees and deterministic structured provider replies."""
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -6,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -355,6 +357,34 @@ class Execution(unittest.TestCase):
         del session["accepted"][0]["details"]
         next((self.run_dir / "niten").glob("*/session.json")).write_text(json.dumps(session))
         self.assertEqual(self.cli("status", self.run_dir)["stage"], "final")
+
+    def test_the_source_of_an_accepted_text_is_named_only_when_it_is_certain(self):
+        spec = importlib.util.spec_from_file_location("niten_helper", SCRIPT)
+        niten = importlib.util.module_from_spec(spec)
+        with patch.object(sys, "path", [str(Path(SCRIPT).parent), *sys.path]):  # the helper imports its neighbour
+            spec.loader.exec_module(niten)
+        old = {"id": "M1", "severity": "major", "scope": "in_plan", "detail": "Quoted fields are split."}
+        new = {**old, "detail": "Quoted fields with a comma are split."}
+        verdict = lambda *findings: {"decision": "revise", "feedback": "F", "findings": list(findings), "resolved": []}
+        first, second, third = (self.tmp / f"reply-{n}.json" for n in (1, 2, 3))
+        state = {"history": [str(first), str(second), str(third)], "open": {"M1": new}}
+        def source(one=verdict(old), two=verdict(new), three=verdict()):
+            for path, reply in ((first, one), (second, two), (third, three)):
+                path.unlink(missing_ok=True)
+                if reply is not None:
+                    path.write_text(reply if isinstance(reply, str) else json.dumps(reply))
+            return niten.stated(state, "M1")
+        self.assertEqual(source(), str(second))  # the newest review that states it, not the first and not the last
+        self.assertEqual(source(one="{"), str(second))  # an older reply does not matter
+        self.assertEqual(source(two=verdict(), three=verdict(new)), str(third))
+        # A newer reply that cannot be trusted may have stated the finding again: no review is named.
+        for broken in ("{", None, {"findings": {}}, {"findings": ""}, {"findings": [{"id": "M1"}]},
+                       {**verdict(new), "findings": [{"id": "M1"}]}, [], verdict({**new, "severity": "severe"})):
+            self.assertIsNone(source(two=broken), broken)
+            self.assertIsNone(source(three=broken), broken)
+        # Neither is a reply whose words are not the open ones, nor any when no reply states the finding.
+        self.assertIsNone(source(two=verdict({**new, "detail": "Other words."})))
+        self.assertIsNone(source(one=verdict(), two=verdict()))
 
     def test_provider_errors_resume_staleness_and_role_selection(self):
         self.start()
