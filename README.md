@@ -78,7 +78,7 @@ For callers, `python3 skills/niten/scripts/niten.py` accepts `start RUN --repo R
 | Codex CLI | `codex` on `PATH` | Set `NITEN_CODEX` to the executable path. |
 | Reviewer's sandbox | `read-only` | Set `NITEN_REVIEW_SANDBOX` to another Codex sandbox mode. |
 
-The reviewer's Codex call runs its commands in a read-only sandbox, whatever your Codex configuration says, and turns delegation and the apps of your Codex account off. MCP tools configured in Codex stay available and keep their own permissions. A service tier that your Codex configuration sets applies to the reviewer too, and `stats` does not show it.
+The reviewer's Codex call runs its commands in a read-only sandbox, whatever your Codex configuration says, and turns delegation and the apps of your Codex account off. It also keeps the memories that Codex saved from your other sessions out of the review, and keeps the review out of later memory generation. The rest of your Codex configuration applies: global instructions, MCP tools and web search. MCP tools configured in Codex stay available and keep their own permissions. A service tier that your Codex configuration sets applies to the reviewer too, and `stats` does not show it.
 
 The installer links the skill into `~/.claude/skills` or `$CLAUDE_CONFIG_DIR/skills`. To remove the link, run `./install.sh uninstall`. Before an upgrade, finish old Niten runs.
 

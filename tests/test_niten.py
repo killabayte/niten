@@ -401,8 +401,11 @@ class Execution(unittest.TestCase):
         self.assertEqual(self.review("1", "--reviewer", "other", "--effort", "high")["reviewer"], "other")
         argv = json.loads((self.tmp / "argv").read_text())
         self.assertIn("other", argv)
-        self.assertEqual(argv[:argv.index("exec")], ["--disable", "multi_agent_v2", "--disable", "apps"])
+        # The reviewer keeps the user's Codex configuration, and gets no saved memory of other sessions.
+        self.assertEqual(argv[:argv.index("exec")],
+                         ["--disable", "multi_agent_v2", "--disable", "apps", "--disable", "memories"])
         self.assertEqual(argv[argv.index("agents.enabled=false") - 1], "-c")
+        self.assertEqual(argv[argv.index("memories.generate_memories=false") - 1], "-c")
         self.assertNotIn("--ignore-user-config", argv)
         self.assertIn('model_reasoning_effort="high"', argv)
         self.assertEqual(argv[argv.index("--sandbox") + 1], "read-only")
