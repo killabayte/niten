@@ -16,12 +16,15 @@ test-family:
 	@NITEN_TEST_SHOGUN="$(abspath $(FAMILY))/shogun/.claude/skills/shogun/shogun.py" \
 	python3 -m unittest discover -s tests -v
 
-# Test Kurama with this checkout as Niten.
+# Test both callers with this checkout as Niten: Kagami's family suite, then Kurama's suite.
 test-callers:
 	@set -eu; family=$$(mktemp -d); trap 'rm -rf "$$family"' EXIT; \
 	for name in shinobi shogun kagami kurama; do ln -s "$(abspath $(FAMILY))/$$name" "$$family/$$name"; done; \
 	ln -s "$(CURDIR)" "$$family/niten"; \
-	(cd "$$family/kurama" && TEST_FAMILY="$$family" python3 -m unittest discover -s tests)
+	test "$$(cd "$$family/niten" && pwd -P)" = "$$(pwd -P)"; \
+	(cd "$$family/kagami" && KAGAMI_TEST_SHOGUN="$$family/shogun/.claude/skills/shogun/shogun.py" \
+	  KAGAMI_TEST_NITEN="$$family/niten/skills/niten/scripts/niten.py" python3 -m unittest discover -s tests -v); \
+	(cd "$$family/kurama" && TEST_FAMILY="$$family" python3 -m unittest discover -s tests -v)
 
 # Publish just the committed static files; concurrent updates fail a normal fast-forward push.
 publish-site:
