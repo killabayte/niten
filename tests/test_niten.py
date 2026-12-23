@@ -59,8 +59,8 @@ class Execution(unittest.TestCase):
         self.repo.mkdir()
         self.env = {**os.environ, "HOME": str(self.tmp), "CLAUDE_CONFIG_DIR": str(self.tmp / ".claude"),
                     "NITEN_FIXTURE": str(self.tmp), "GIT_CONFIG_NOSYSTEM": "1", "PYTHONDONTWRITEBYTECODE": "1"}
-        self.env.pop("NITEN_REVIEW_MODEL", None)
-        self.env.pop("NITEN_REVIEW_EFFORT", None)
+        for name in ("NITEN_REVIEW_MODEL", "NITEN_REVIEW_EFFORT", "NITEN_REVIEW_SANDBOX"):
+            self.env.pop(name, None)
         self.git("init", "-q")
         (self.repo / "user.txt").write_text("committed\n")
         self.git("add", "user.txt")
@@ -338,6 +338,14 @@ class Execution(unittest.TestCase):
         self.assertEqual(argv[:argv.index("exec")], ["--disable", "multi_agent_v2", "--disable", "apps"])
         self.assertEqual(argv[argv.index("agents.enabled=false") - 1], "-c")
         self.assertNotIn("--ignore-user-config", argv)
+        self.assertIn('model_reasoning_effort="high"', argv)
+        self.assertEqual(argv[argv.index("--sandbox") + 1], "read-only")
+        self.assertLess(argv.index("exec"), argv.index("--sandbox"))
+        self.env["NITEN_REVIEW_SANDBOX"] = "workspace-write"
+        self.review("2")
+        argv = json.loads((self.tmp / "argv").read_text())
+        self.assertEqual(argv[argv.index("--sandbox") + 1], "workspace-write")
+        del self.env["NITEN_REVIEW_SANDBOX"]
         prompt = (self.tmp / "prompt").read_text()
         self.assertIn("return it for an unplanned dependency or service", prompt)
         self.assertIn("Resolve only IDs in open_findings, each with a reason. For empty open_findings, return "
